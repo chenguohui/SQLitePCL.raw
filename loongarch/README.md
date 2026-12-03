@@ -151,3 +151,30 @@ or configure only the private feed for that package id.
 Each build writes a JSON manifest with the official nupkg SHA256, SQLite
 source id, amalgamation SHA256, image reference, tag/commit, ABI, `.so` SHA256
 and output nupkg SHA256. Keep these manifests with the release records.
+
+## Full 2.1.x release
+
+`loongarch-full.yml` fills the rest of the 2.1.x set:
+
+- **2.1.9-2.1.11**: the 19 managed packages are mirrored unchanged from
+  nuget.org, and the three native packages are produced here. `lib.e_sqlite3`
+  is already published; the workflow builds `lib.e_sqlcipher` and
+  `lib.e_sqlite3mc` with the cb patch plus libtomcrypt/SQLite3MC and repacks
+  the official nupkgs.
+- **2.1.12-2.1.14**: upstream does not publish `lib.e_sqlcipher` or
+  `lib.e_sqlite3mc`, so only the e_sqlite3 package set exists. The workflow
+  mirrors the managed subset and reuses the published `lib.e_sqlite3`.
+- `SQLitePCLRaw.lib.sqlite3mc` does not exist; `libsqlite3mc.so` is not a
+  package.
+
+The managed packages are mirrored, not rebuilt: they are architecture
+independent and the official packages carry the full TFM assets. Building
+them from source with the full mobile TFM set needs macOS/Xcode and Android
+tooling and is outside the minimum LoongArch release.
+
+Workflow inputs:
+
+- `versions`: native-library versions (default `2.1.9,2.1.10,2.1.11`).
+- `abi`: `both`, `abi1`, or `abi2`.
+- `publish`: push the native packages.
+- `mirror`: mirror the official managed packages for 2.1.9-2.1.14.
