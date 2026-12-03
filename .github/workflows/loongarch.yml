@@ -1,0 +1,346 @@
+name: loongarch-repack
+
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: "Comma-separated package versions (empty = all)"
+        required: false
+        default: ""
+        type: string
+      abi:
+        description: "LoongArch ABI to build"
+        required: false
+        default: "both"
+        type: choice
+        options:
+          - both
+          - abi1
+          - abi2
+      publish:
+        description: "Push the repacked packages to the Loongnix feeds"
+        required: false
+        default: true
+        type: boolean
+      rebuild_existing:
+        description: "Also build 2.1.11 ABI2 (never pushed)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: loongarch-repack-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate matrix
+        id: matrix
+        env:
+          INPUT_VERSIONS: ${{ inputs.versions }}
+          INPUT_ABI: ${{ inputs.abi }}
+          INPUT_REBUILD_EXISTING: ${{ inputs.rebuild_existing }}
+        run: |
+          set -euo pipefail
+          matrix="$(python3 loongarch/gen_matrix.py)"
+          printf '%s\n' "$matrix" | python3 -m json.tool
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WORK: ${{ runner.temp }}/loongarch/${{ matrix.version }}/${{ matrix.abi }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Verify tag/commit provenance
+        if: matrix.tag != ''
+        env:
+          TAG: ${{ matrix.tag }}
+          COMMIT: ${{ matrix.commit }}
+        run: |
+          set -euo pipefail
+          if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            echo "WARNING: tag $TAG not present in this checkout; skipping tag check" >&2
+            exit 0
+          fi
+          actual="$(git rev-list -n 1 "$TAG")"
+          if [ "$actual" != "$COMMIT" ]; then
+            echo "ERROR: tag $TAG points to $actual, expected $COMMIT" >&2
+            exit 1
+          fi
+
+      - name: Fetch official package and SQLite source
+        run: ./loongarch/fetch-verify.sh "${{ matrix.version }}" "${{ matrix.abi }}" "$WORK"
+
+      - name: Pull cross-build image
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
+          docker pull "$image"
+
+      - name: Build LoongArch shared library
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$(dirname "$WORK"):/artifacts" \
+            -w /work \
+            "$image" \
+            bash loongarch/build-so.sh \
+              "${{ matrix.version }}" \
+              "${{ matrix.abi }}" \
+              "/artifacts/$(basename "$WORK")"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.404
+
+      - name: Repack
+        run: |
+          set -euo pipefail
+          dotnet run --project loongarch/repack -- pack \
+            --official "$WORK/official.nupkg" \
+            --so "$WORK/libe_sqlite3.so" \
+            --out "$WORK/out" \
+            --work "$WORK/repack-work"
+
+      - name: Verify package contents
+        run: |
+          set -euo pipefail
+          nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          dotnet run --project loongarch/repack -- verify \
+            --official "$WORK/official.nupkg" \
+            --repacked "$nupkg" \
+            --so "$WORK/libe_sqlite3.so"
+
+      - name: Verify NuGet asset selection
+        run: |
+          set -euo pipefail
+          nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          ./loongarch/verify-restore.sh \
+            "${{ matrix.version }}" \
+            "${{ matrix.abi }}" \
+            "$nupkg" \
+            "$WORK"
+
+      - name: Install qemu user mode
+        if: matrix.abi == 'abi2'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+
+      - name: qemu functional test
+        if: matrix.abi == 'abi2'
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v /usr/bin/qemu-loongarch64-static:/usr/bin/qemu-loongarch64-static:ro \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$(dirname "$WORK"):/artifacts" \
+            -w /work \
+            "$image" \
+            bash loongarch/qemu-test.sh "/artifacts/$(basename "$WORK")"
+
+      - name: Write provenance
+        env:
+          VERSION: ${{ matrix.version }}
+          ABI: ${{ matrix.abi }}
+          PUBLISH: ${{ matrix.publish }}
+        run: |
+          set -euo pipefail
+          nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          python3 - "$WORK" "$nupkg" <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          work, nupkg = sys.argv[1:3]
+          version = os.environ["VERSION"]
+          abi = os.environ["ABI"]
+
+          data = json.load(open("loongarch/versions.json"))
+          meta = next(v for v in data["versions"] if v["version"] == version)
+          abi_meta = data["abis"][abi]
+
+          def sha256(path):
+              digest = hashlib.sha256()
+              with open(path, "rb") as handle:
+                  for chunk in iter(lambda: handle.read(1 << 20), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          def source_id(path):
+              text = subprocess.run(
+                  ["strings", "-a", path], capture_output=True, text=True, check=True
+              ).stdout
+              match = re.search(r"^(20\d\d-\d\d-\d\d \d\d:\d\d:\d\d [0-9a-f]{64})$", text, re.M)
+              return match.group(1) if match else None
+
+          manifest = {
+              "package": data["package_id"],
+              "version": version,
+              "abi": abi,
+              "abi_description": abi_meta["description"],
+              "sqlite_version": meta["sqlite"],
+              "sqlite_source_id": source_id(os.path.join(work, "libe_sqlite3.so")),
+              "amalgamation_url": meta["amalgamation_url"],
+              "amalgamation_sha256": meta["amalgamation_sha256"],
+              "official_nupkg_url": meta["official_nupkg_url"],
+              "official_nupkg_sha256": meta["official_nupkg_sha256"],
+              "image": abi_meta["image"],
+              "tag": meta.get("tag"),
+              "commit": meta.get("commit"),
+              "so_sha256": sha256(os.path.join(work, "libe_sqlite3.so")),
+              "nupkg_sha256": sha256(nupkg),
+              "publish": os.environ.get("PUBLISH", "").lower() == "true",
+              "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+              "workflow_sha": os.environ.get("GITHUB_SHA"),
+          }
+
+          output = os.path.join(work, "out", "provenance.json")
+          with open(output, "w") as handle:
+              json.dump(manifest, handle, indent=2)
+              handle.write("\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Upload package and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: nupkg-${{ matrix.abi }}-${{ matrix.version }}
+          path: |
+            ${{ env.WORK }}/out/*.nupkg
+            ${{ env.WORK }}/out/provenance.json
+          if-no-files-found: error
+
+      - name: Step summary
+        run: |
+          {
+            echo "### ${{ matrix.version }} / ${{ matrix.abi }}"
+            echo
+            echo '```json'
+            cat "$WORK/out/provenance.json"
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: build
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [abi1, abi2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.404
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nupkg-${{ matrix.abi }}-*
+          path: artifacts
+
+      - name: Push packages
+        env:
+          ABI: ${{ matrix.abi }}
+          API_KEY_NUGET: ${{ secrets.LOONGSON_API_KEY_NUGET || vars.LOONGSON_API_KEY_NUGET }}
+          API_KEY_LNUGET: ${{ secrets.LOONGSON_API_KEY_LNUGET || vars.LOONGSON_API_KEY_LNUGET }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          case "$ABI" in
+            abi1)
+              feed_name=loongnix
+              feed_base=https://nuget.loongnix.cn
+              api_key="$API_KEY_NUGET"
+              ;;
+            abi2)
+              feed_name=lnuget
+              feed_base=https://lnuget.loongnix.cn
+              api_key="$API_KEY_LNUGET"
+              ;;
+            *)
+              echo "ERROR: unknown ABI $ABI" >&2
+              exit 1
+              ;;
+          esac
+
+          if [ -z "${api_key:-}" ]; then
+            echo "ERROR: missing API key for $ABI" >&2
+            exit 1
+          fi
+
+          found=0
+          for dir in artifacts/nupkg-${ABI}-*; do
+            [ -d "$dir" ] || continue
+            provenance="$dir/provenance.json"
+            [ -f "$provenance" ] || {
+              echo "ERROR: missing $provenance" >&2
+              exit 1
+            }
+
+            publish="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["publish"]).lower())' "$provenance")"
+            version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$provenance")"
+
+            if [ "$publish" != "true" ]; then
+              echo "skipping $version / $ABI (publish=false)"
+              continue
+            fi
+
+            for nupkg in "$dir"/*.nupkg; do
+              found=1
+              echo "pushing $(basename "$nupkg") to $feed_name"
+              dotnet nuget push "$nupkg" \
+                --source "$feed_name" \
+                --api-key "$api_key" \
+                --skip-duplicate \
+                --configfile loongarch/nuget.publish.config
+
+              curl -fsI \
+                "$feed_base/v3/package/sqlitepclraw.lib.e_sqlite3/$version/sqlitepclraw.lib.e_sqlite3.$version.nupkg" \
+                > /dev/null
+              echo "verified $feed_base package $version"
+            done
+          done
+
+          if [ "$found" -eq 0 ]; then
+            echo "ERROR: no packages were pushed for $ABI" >&2
+            exit 1
+          fi
