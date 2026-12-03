@@ -46,9 +46,22 @@ cat > "$DIR/app/app.csproj" <<EOF
 </Project>
 EOF
 
+# GitHub runners have several SDKs side by side. Pin the SDK used by this
+# sample project so a newer SDK does not try to resolve LoongArch runtime
+# packs that do not exist on nuget.org.
+cat > "$DIR/app/global.json" <<'EOF'
+{
+  "sdk": {
+    "version": "8.0.404",
+    "rollForward": "latestPatch"
+  }
+}
+EOF
+
 export NUGET_PACKAGES="$DIR/packages"
 rm -rf "$NUGET_PACKAGES"
 
+echo "dotnet SDK for restore: $(dotnet --version)"
 dotnet restore "$DIR/app/app.csproj" \
     -r linux-loongarch64 \
     --configfile "$DIR/nuget.config" \
