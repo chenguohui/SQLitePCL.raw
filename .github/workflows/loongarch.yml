@@ -148,17 +148,16 @@ jobs:
             "$nupkg" \
             "$WORK"
 
-      - name: Install qemu user mode
+      - name: Prepare qemu user mode
         if: matrix.abi == 'abi2'
         run: |
           set -euo pipefail
-          if ! command -v add-apt-repository > /dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y software-properties-common
-          fi
-          sudo add-apt-repository -y universe
-          sudo apt-get update
-          sudo apt-get install -y qemu-user-static
+          docker pull tonistiigi/binfmt:latest
+          cid="$(docker create tonistiigi/binfmt:latest)"
+          docker cp "$cid:/usr/bin/qemu-loongarch64" /tmp/qemu-loongarch64-static
+          docker rm "$cid"
+          chmod +x /tmp/qemu-loongarch64-static
+          /tmp/qemu-loongarch64-static --version
 
       - name: qemu functional test
         if: matrix.abi == 'abi2'
@@ -167,7 +166,7 @@ jobs:
           image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
           docker run --rm \
             --user "$(id -u):$(id -g)" \
-            -v /usr/bin/qemu-loongarch64-static:/usr/bin/qemu-loongarch64-static:ro \
+            -v /tmp/qemu-loongarch64-static:/usr/bin/qemu-loongarch64-static:ro \
             -v "$GITHUB_WORKSPACE:/work" \
             -v "$(dirname "$WORK"):/artifacts" \
             -w /work \
