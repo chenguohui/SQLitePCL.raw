@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      WORK: ${{ runner.temp }}/loongarch/${{ matrix.version }}/${{ matrix.abi }}
+      WORK: ${{ github.workspace }}/.loongarch/${{ matrix.version }}/${{ matrix.abi }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -333,9 +333,17 @@ jobs:
                 --skip-duplicate \
                 --configfile loongarch/nuget.publish.config
 
-              curl -fsI \
-                "$feed_base/v3/package/sqlitepclraw.lib.e_sqlite3/$version/sqlitepclraw.lib.e_sqlite3.$version.nupkg" \
-                > /dev/null
+              url="$feed_base/v3/package/sqlitepclraw.lib.e_sqlite3/$version/sqlitepclraw.lib.e_sqlite3.$version.nupkg"
+              for attempt in 1 2 3 4 5; do
+                if curl -fsI "$url" > /dev/null; then
+                  break
+                fi
+                if [ "$attempt" -eq 5 ]; then
+                  echo "ERROR: package is not available after push: $url" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
               echo "verified $feed_base package $version"
             done
           done

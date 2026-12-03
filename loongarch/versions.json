@@ -28,7 +28,7 @@
       "tag": "v2.1.9",
       "commit": "d53856d3d5893b3ea78ceb26f05fd10d88ff3f60",
       "amalgamation_url": "https://www.sqlite.org/2024/sqlite-amalgamation-3460000.zip",
-      "amalgamation_sha256": "",
+      "amalgamation_sha256": "712a7d09d2a22652fb06a49af516e051979a3984adb067da86760e60ed51a7f5",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.9",
       "official_nupkg_sha256": "4f65e81cdf3347973336dd7f7c3fe9c8abdbf8a1350c6dc99bdf5e819775feaf",
       "publish_abi2": true
@@ -40,7 +40,7 @@
       "tag": "v2.1.10",
       "commit": "b8bd75b85ce85e5ce02091c5f310e3ab4f99cca6",
       "amalgamation_url": "https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip",
-      "amalgamation_sha256": "",
+      "amalgamation_sha256": "77823cb110929c2bcb0f5d48e4833b5c59a8a6e40cdea3936b99e199dbbe5784",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.10",
       "official_nupkg_sha256": "9b6bf64505a897ed4c34666cc7e1b637ef93f4136d4062cb1d752373091d0a77",
       "publish_abi2": true
@@ -52,7 +52,7 @@
       "tag": "v2.1.11",
       "commit": "fe99a5c9ea3bdb07c431b3945eed5c3e4f548e1a",
       "amalgamation_url": "https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip",
-      "amalgamation_sha256": "",
+      "amalgamation_sha256": "6cebd1d8403fc58c30e93939b246f3e6e58d0765a5cd50546f16c00fd805d2c3",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.11",
       "official_nupkg_sha256": "6667df6c73609cb51db0f6e29229440228715e5d4c79d2014355f3b7ddb6e81c",
       "publish_abi2": false
@@ -64,7 +64,7 @@
       "tag": "v2.1.12",
       "commit": "ca835d21508bff43121c65081035840ac5006c4c",
       "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip",
-      "amalgamation_sha256": "",
+      "amalgamation_sha256": "646421e12aac110282ef8cc68f1a62d4bb15fc7b8f09da0b53e29ee690500431",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.12",
       "official_nupkg_sha256": "4a22c02ffcf489792903cf263def9fce27739716883f965f0b5eeff1637430ac",
       "publish_abi2": true
@@ -76,7 +76,7 @@
       "tag": "v2.1.13",
       "commit": "0873d14f6dcb3a8537444679468499ab9f5a782a",
       "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip",
-      "amalgamation_sha256": "",
+      "amalgamation_sha256": "646421e12aac110282ef8cc68f1a62d4bb15fc7b8f09da0b53e29ee690500431",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.13",
       "official_nupkg_sha256": "d07d13b4779123cfa56b3348b504d57a2ab6fc10c764fb6e2c9d787987e39201",
       "publish_abi2": true
