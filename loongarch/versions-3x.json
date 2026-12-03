@@ -1,0 +1,92 @@
+{
+  "package_id": "SQLite",
+  "bundle_version": "3.0.5",
+  "managed_packages": [
+    "SQLitePCLRaw.core",
+    "SQLitePCLRaw.provider.e_sqlite3",
+    "SQLitePCLRaw.provider.internal",
+    "SQLitePCLRaw.config.e_sqlite3",
+    "SQLitePCLRaw.bundle_e_sqlite3"
+  ],
+  "extra_defines": [
+    "-DSQLITE_ENABLE_SESSION",
+    "-DSQLITE_ENABLE_PREUPDATE_HOOK",
+    "-DSQLITE_ENABLE_GEOPOLY",
+    "-DSQLITE_SYSTEM_MALLOC",
+    "-DSQLITE_ENABLE_FTS3"
+  ],
+  "expect_symbols": [
+    "sqlite3session_create",
+    "sqlite3_preupdate_hook"
+  ],
+  "expect_compile_options": [
+    "ENABLE_COLUMN_METADATA",
+    "ENABLE_FTS3",
+    "ENABLE_FTS3_PARENTHESIS",
+    "ENABLE_FTS4",
+    "ENABLE_FTS5",
+    "ENABLE_MATH_FUNCTIONS",
+    "ENABLE_RTREE",
+    "ENABLE_SNAPSHOT",
+    "DEFAULT_FOREIGN_KEYS",
+    "SYSTEM_MALLOC",
+    "ENABLE_SESSION",
+    "ENABLE_PREUPDATE_HOOK",
+    "ENABLE_GEOPOLY"
+  ],
+  "abis": {
+    "abi1": {
+      "description": "LoongArch old world ABI 1.0 (Loongnix 8 / glibc 2.28)",
+      "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns8",
+      "expected_flags": "0x3",
+      "max_glibc": "2.28",
+      "feed_name": "loongnix",
+      "feed_url": "https://nuget.loongnix.cn/v3/index.json",
+      "api_key_secret": "LOONGSON_API_KEY_NUGET"
+    },
+    "abi2": {
+      "description": "LoongArch new world ABI 2.0 (Loongnix 23 / glibc 2.38)",
+      "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns23",
+      "expected_flags": "0x43",
+      "max_glibc": "2.38",
+      "feed_name": "lnuget",
+      "feed_url": "https://lnuget.loongnix.cn/v3/index.json",
+      "api_key_secret": "LOONGSON_API_KEY_LNUGET"
+    }
+  },
+  "versions": [
+    {
+      "version": "3.53.4",
+      "sqlite": "3.53.4",
+      "so_key": "3.53.4",
+      "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip",
+      "amalgamation_sha256": "1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLite/3.53.4",
+      "official_nupkg_sha256": "5641eb58e88429fd73d09fc294bdaa610a6e99099f4141de912a5e4aa6d773ca",
+      "native_file": "libe_sqlite3.so",
+      "skip_targets": true
+    },
+    {
+      "version": "3.54.0",
+      "sqlite": "3.54.0",
+      "so_key": "3.54.0",
+      "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3540000.zip",
+      "amalgamation_sha256": "68e913b0fe8ec6b4e5f391c594a28872884e80d6cd042a1e50c957be46b5aa4d",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLite/3.54.0",
+      "official_nupkg_sha256": "80174c2032176d7f7fc0885718682e77542439de1bf25baab368b45eeb0a4115",
+      "native_file": "libe_sqlite3.so",
+      "skip_targets": true
+    },
+    {
+      "version": "3.54.1",
+      "sqlite": "3.54.1",
+      "so_key": "3.54.1",
+      "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip",
+      "amalgamation_sha256": "0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLite/3.54.1",
+      "official_nupkg_sha256": "a08ea100e02c7bc6a502905f0dc7630a6af8ce68df5c96d92032e9efb0ec5244",
+      "native_file": "libe_sqlite3.so",
+      "skip_targets": true
+    }
+  ]
+}

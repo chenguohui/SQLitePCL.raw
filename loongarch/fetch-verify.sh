@@ -11,7 +11,11 @@ ABI="$2"
 WORK="$3"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JSON="$ROOT/loongarch/versions.json"
+VERSIONS_FILE="${VERSIONS_FILE:-loongarch/versions.json}"
+case "$VERSIONS_FILE" in
+    /*) JSON="$VERSIONS_FILE" ;;
+    *) JSON="$ROOT/$VERSIONS_FILE" ;;
+esac
 
 eval "$(python3 - "$JSON" "$VERSION" "$ABI" <<'PY'
 import json
@@ -46,6 +50,11 @@ values = {
     "TAG": v.get("tag", ""),
     "COMMIT": v.get("commit", ""),
     "PUBLISH_ABI2": str(v.get("publish_abi2", True)).lower(),
+    "BUNDLE_VERSION": str(data.get("bundle_version", "")),
+    "EXTRA_DEFINES": " ".join(v.get("extra_defines", data.get("extra_defines", []))),
+    "EXPECT_SYMBOLS": " ".join(v.get("expect_symbols", data.get("expect_symbols", []))),
+    "EXPECT_COMPILE_OPTIONS": " ".join(v.get("expect_compile_options", data.get("expect_compile_options", []))),
+    "SKIP_TARGETS": str(v.get("skip_targets", data.get("skip_targets", False))).lower(),
 }
 
 for key, value in values.items():
@@ -129,6 +138,11 @@ fi
     printf 'TAG=%q\n' "$TAG"
     printf 'COMMIT=%q\n' "$COMMIT"
     printf 'PUBLISH_ABI2=%q\n' "$PUBLISH_ABI2"
+    printf 'BUNDLE_VERSION=%q\n' "$BUNDLE_VERSION"
+    printf 'EXTRA_DEFINES=%q\n' "$EXTRA_DEFINES"
+    printf 'EXPECT_SYMBOLS=%q\n' "$EXPECT_SYMBOLS"
+    printf 'EXPECT_COMPILE_OPTIONS=%q\n' "$EXPECT_COMPILE_OPTIONS"
+    printf 'SKIP_TARGETS=%q\n' "$SKIP_TARGETS"
 } > "$WORK/build.env"
 
 echo "prepared $VERSION / $ABI"

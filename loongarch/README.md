@@ -1,8 +1,8 @@
-# LoongArch builds for SQLitePCLRaw.lib.e_sqlite3 (2.1.x)
+# LoongArch builds for SQLitePCLRaw (2.1.x and 3.x)
 
 This directory contains the tooling used to republish the official
-`SQLitePCLRaw.lib.e_sqlite3` NuGet packages with a LoongArch64 native library
-added.
+`SQLitePCLRaw.lib.e_sqlite3` (2.1.x) and `SQLite` (3.x) NuGet packages with a
+LoongArch64 native library added.
 
 The approach intentionally mirrors the packages that already exist on the
 Loongnix feeds:
@@ -52,9 +52,10 @@ clang --target=loongarch64-linux-gnu --sysroot="$ROOTFS_DIR" \
 > therefore kept as-is. Replacing it requires a hard delete by the feed
 > administrator.
 
-`versions.json` is the single source of truth. `amalgamation_sha256` must be
-pinned before publishing; `fetch-verify.sh` refuses to continue when a required
-hash is empty.
+`versions.json` is the single source of truth for 2.x; `versions-3x.json`
+plays the same role for 3.x. `amalgamation_sha256` must be pinned before
+publishing; `fetch-verify.sh` refuses to continue when a required hash is
+empty.
 
 ## Workflow
 
@@ -179,6 +180,7 @@ package source mapping, for example:
 <packageSourceMapping>
   <packageSource key="loongnix">
     <package pattern="SQLitePCLRaw.lib.e_sqlite3" />
+    <package pattern="SQLite" />
   </packageSource>
   <packageSource key="nuget.org">
     <package pattern="*" />
@@ -186,7 +188,10 @@ package source mapping, for example:
 </packageSourceMapping>
 ```
 
-or configure only the private feed for that package id.
+or configure only the private feed for those package ids. For 3.x, the
+`SQLite` mapping is mandatory: without it NuGet may resolve the official
+`SQLite 3.53.4` (no LoongArch asset) because the bundle only requires
+`SQLite >= 3.53.4`.
 
 ## Validation limits
 
@@ -228,3 +233,66 @@ Workflow inputs:
 - `abi`: `both`, `abi1`, or `abi2`.
 - `publish`: push the native packages.
 - `mirror`: mirror the official managed packages for 2.1.9-2.1.14.
+
+## 3.x: the SQLite package
+
+SQLitePCLRaw 3.x moved the native carrier from `SQLitePCLRaw.lib.e_sqlite3`
+to the `SQLite` package. `SQLitePCLRaw.bundle_e_sqlite3` 3.0.5 depends on
+`SQLite >= 3.53.4`; the managed packages (`core`, `provider`, `config`,
+`bundle`) are versioned 3.0.x while the native package version tracks the
+SQLite release.
+
+The 3.x pipeline is separate from the 2.x one:
+
+| File | Purpose |
+|---|---|
+| `versions-3x.json` | pinned `SQLite` package/amalgamation versions and 3.x flags |
+| `gen_matrix_3x.py` | matrix for `loongarch-3x.yml` |
+| `add_version_3x.py` | generate and pin a new `SQLite` version entry |
+| `verify-restore-3x.sh` | restore `bundle_e_sqlite3 3.0.5` against the repacked `SQLite` package |
+| `.github/workflows/loongarch-3x.yml` | manual 3.x workflow |
+
+The 3.x native build adds the feature flags used by the official ELF
+(`SQLITE_ENABLE_SESSION`, `SQLITE_ENABLE_PREUPDATE_HOOK`,
+`SQLITE_ENABLE_GEOPOLY`, `SQLITE_SYSTEM_MALLOC`, `SQLITE_ENABLE_FTS3`) and
+checks the corresponding symbols/compile options in `verify-so.sh`. Those
+checks are driven by `EXPECT_SYMBOLS` / `EXPECT_COMPILE_OPTIONS` from
+`build.env`, so 2.x builds are unchanged.
+
+Version matrix:
+
+| `SQLite` | official nupkg SHA256 | amalgamation SHA256 |
+|---|---|---|
+| 3.53.4 | `5641eb58e88429fd73d09fc294bdaa610a6e99099f4141de912a5e4aa6d773ca` | `1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d` |
+| 3.54.0 | `80174c2032176d7f7fc0885718682e77542439de1bf25baab368b45eeb0a4115` | `68e913b0fe8ec6b4e5f391c594a28872884e80d6cd042a1e50c957be46b5aa4d` |
+| 3.54.1 | `a08ea100e02c7bc6a502905f0dc7630a6af8ce68df5c96d92032e9efb0ec5244` | `0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9` |
+
+Workflow inputs (`loongarch-3x.yml`):
+
+- `sqlite_versions`: comma-separated `SQLite` versions; empty = all in
+  `versions-3x.json`.
+- `abi`: `both`, `abi1`, or `abi2`.
+- `publish`: push the repacked `SQLite` packages (default `false`).
+- `mirror`: mirror the official `SQLitePCLRaw` 3.0.5 managed packages
+  (default `false`; the official `SQLite` package is never mirrored).
+
+Local dry run:
+
+```sh
+VERSIONS_FILE=loongarch/versions-3x.json \
+  ./loongarch/fetch-verify.sh 3.54.1 abi2 /tmp/work-3x
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD:/work" -v /tmp:/artifacts -w /work \
+  ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns23 \
+  bash loongarch/build-so.sh 3.54.1 abi2 /artifacts/work-3x
+./loongarch/verify-so.sh /tmp/work-3x/libe_sqlite3.so 3.54.1 abi2 /tmp/work-3x
+dotnet run --project loongarch/repack -- pack \
+  --official /tmp/work-3x/official.nupkg --so /tmp/work-3x/libe_sqlite3.so \
+  --native-file libe_sqlite3.so --skip-targets \
+  --out /tmp/work-3x/out --work /tmp/work-3x/repack-work
+```
+
+Consumers must use package source mapping for `SQLite`; see the consumer
+configuration below. Do not mirror the official `SQLite` package to the
+private feeds — it has no LoongArch asset, and `lnuget` cannot replace a
+published version.

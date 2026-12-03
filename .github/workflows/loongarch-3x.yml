@@ -1,0 +1,469 @@
+name: loongarch-3x
+
+on:
+  workflow_dispatch:
+    inputs:
+      sqlite_versions:
+        description: "Comma-separated SQLite versions (empty = all in versions-3x.json)"
+        required: false
+        default: ""
+        type: string
+      abi:
+        description: "LoongArch ABI"
+        required: false
+        default: "both"
+        type: choice
+        options:
+          - both
+          - abi1
+          - abi2
+      publish:
+        description: "Push the repacked SQLite packages to the Loongnix feeds"
+        required: false
+        default: false
+        type: boolean
+      mirror:
+        description: "Mirror the official SQLitePCLRaw 3.0.5 managed packages"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: loongarch-3x-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      native_matrix: ${{ steps.matrices.outputs.native_matrix }}
+      mirror_matrix: ${{ steps.matrices.outputs.mirror_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate matrices
+        id: matrices
+        env:
+          INPUT_SQLITE_VERSIONS: ${{ inputs.sqlite_versions }}
+          INPUT_ABI: ${{ inputs.abi }}
+        run: |
+          set -euo pipefail
+          json="$(python3 loongarch/gen_matrix_3x.py)"
+          native="$(python3 -c 'import json,sys; print(json.dumps({"include": json.loads(sys.argv[1])["native"]},separators=(",",":")))' "$json")"
+          mirror="$(python3 -c 'import json,sys; print(json.dumps({"include": json.loads(sys.argv[1])["mirror"]},separators=(",",":")))' "$json")"
+          printf '%s\n' "$native" | python3 -m json.tool
+          echo "native_matrix=$native" >> "$GITHUB_OUTPUT"
+          echo "mirror_matrix=$mirror" >> "$GITHUB_OUTPUT"
+
+  native:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.native_matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WORK: ${{ github.workspace }}/.loongarch3x/${{ matrix.version }}/${{ matrix.abi }}
+      PACKAGE_ID: ${{ matrix.package_id }}
+      NATIVE_FILE: ${{ matrix.native_file }}
+      BUNDLE_VERSION: ${{ matrix.bundle_version }}
+      FEED_NAME: ${{ matrix.feed_name }}
+      FEED_URL: ${{ matrix.feed_url }}
+      API_KEY_SECRET: ${{ matrix.api_key_secret }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.404
+
+      - name: Fetch SQLite package and source
+        env:
+          VERSIONS_FILE: loongarch/versions-3x.json
+        run: |
+          ./loongarch/fetch-verify.sh \
+            "${{ matrix.version }}" \
+            "${{ matrix.abi }}" \
+            "$WORK"
+
+      - name: Pull cross-build image
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
+          docker pull "$image"
+
+      - name: Build LoongArch e_sqlite3
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$(dirname "$WORK"):/artifacts" \
+            -w /work \
+            "$image" \
+            bash loongarch/build-so.sh \
+              "${{ matrix.version }}" \
+              "${{ matrix.abi }}" \
+              "/artifacts/$(basename "$WORK")"
+
+      - name: Verify LoongArch e_sqlite3
+        run: |
+          ./loongarch/verify-so.sh \
+            "$WORK/libe_sqlite3.so" \
+            "${{ matrix.version }}" \
+            "${{ matrix.abi }}" \
+            "$WORK"
+
+      - name: Repack SQLite package
+        run: |
+          set -euo pipefail
+          dotnet run --project loongarch/repack -- pack \
+            --official "$WORK/official.nupkg" \
+            --so "$WORK/libe_sqlite3.so" \
+            --native-file "$NATIVE_FILE" \
+            --skip-targets \
+            --out "$WORK/out" \
+            --work "$WORK/repack-work"
+
+      - name: Verify package contents
+        run: |
+          set -euo pipefail
+          nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          dotnet run --project loongarch/repack -- verify \
+            --official "$WORK/official.nupkg" \
+            --repacked "$nupkg" \
+            --native-file "$NATIVE_FILE" \
+            --skip-targets \
+            --so "$WORK/libe_sqlite3.so"
+
+      - name: Verify NuGet asset selection
+        run: |
+          set -euo pipefail
+          nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          ./loongarch/verify-restore-3x.sh \
+            "${{ matrix.version }}" \
+            "${{ matrix.abi }}" \
+            "$nupkg" \
+            "$WORK" \
+            "$BUNDLE_VERSION"
+
+      - name: Prepare qemu user mode
+        if: matrix.abi == 'abi2'
+        run: |
+          set -euo pipefail
+          docker pull tonistiigi/binfmt:latest
+          cid="$(docker create tonistiigi/binfmt:latest)"
+          docker cp "$cid:/usr/bin/qemu-loongarch64" /tmp/qemu-loongarch64-static
+          docker rm "$cid"
+          chmod +x /tmp/qemu-loongarch64-static
+          /tmp/qemu-loongarch64-static --version
+
+      - name: qemu functional test
+        if: matrix.abi == 'abi2'
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v /tmp/qemu-loongarch64-static:/usr/bin/qemu-loongarch64-static:ro \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$(dirname "$WORK"):/artifacts" \
+            -w /work \
+            "$image" \
+            bash loongarch/qemu-test.sh "/artifacts/$(basename "$WORK")"
+
+      - name: Write provenance
+        env:
+          VERSION: ${{ matrix.version }}
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          python3 - "$WORK" "$nupkg" <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          work, nupkg = sys.argv[1:3]
+          native_file = os.environ["NATIVE_FILE"]
+          so = os.path.join(work, native_file)
+          official = os.path.join(work, "official.nupkg")
+          amalgamation = os.path.join(work, "amalgamation.zip")
+
+          def sha256(path):
+              digest = hashlib.sha256()
+              with open(path, "rb") as handle:
+                  for chunk in iter(lambda: handle.read(1 << 20), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          text = subprocess.run(
+              ["strings", "-a", so], capture_output=True, text=True, check=True
+          ).stdout
+          match = re.search(
+              r"^(20\d\d-\d\d-\d\d \d\d:\d\d:\d\d [0-9a-f]{60,64})", text, re.M
+          )
+
+          manifest = {
+              "package_id": os.environ["PACKAGE_ID"],
+              "version": os.environ["VERSION"],
+              "abi": os.environ["ABI"],
+              "bundle_version": os.environ["BUNDLE_VERSION"],
+              "native_file": native_file,
+              "feed_name": os.environ["FEED_NAME"],
+              "feed_url": os.environ["FEED_URL"],
+              "api_key_secret": os.environ["API_KEY_SECRET"],
+              "sqlite_source_id": match.group(1) if match else None,
+              "official_nupkg_sha256": sha256(official),
+              "amalgamation_sha256": sha256(amalgamation),
+              "so_sha256": sha256(so),
+              "nupkg_sha256": sha256(nupkg),
+          }
+
+          with open(os.path.join(work, "out", "provenance.json"), "w") as handle:
+              json.dump(manifest, handle, indent=2)
+              handle.write("\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Upload package and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlite-native-${{ matrix.version }}-${{ matrix.abi }}
+          path: |
+            ${{ env.WORK }}/out/*.nupkg
+            ${{ env.WORK }}/out/provenance.json
+          if-no-files-found: error
+
+  publish:
+    needs: native
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.404
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sqlite-native-*
+          path: artifacts
+
+      - name: Push SQLite packages
+        env:
+          API_KEY_NUGET: ${{ secrets.LOONGSON_API_KEY_NUGET || vars.LOONGSON_API_KEY_NUGET }}
+          API_KEY_LNUGET: ${{ secrets.LOONGSON_API_KEY_LNUGET || vars.LOONGSON_API_KEY_LNUGET }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          found=0
+          push_failed=0
+
+          for dir in artifacts/sqlite-native-*; do
+            [ -d "$dir" ] || continue
+            provenance="$dir/provenance.json"
+            [ -f "$provenance" ] || {
+              echo "ERROR: missing $provenance" >&2
+              exit 1
+            }
+
+            version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$provenance")"
+            abi="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["abi"])' "$provenance")"
+            package_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["package_id"])' "$provenance")"
+            feed_name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["feed_name"])' "$provenance")"
+            feed_url="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["feed_url"])' "$provenance")"
+            so_sha256="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["so_sha256"])' "$provenance")"
+
+            case "$abi" in
+              abi1) api_key="$API_KEY_NUGET" ;;
+              abi2) api_key="$API_KEY_LNUGET" ;;
+              *)
+                echo "ERROR: unknown ABI $abi" >&2
+                exit 1
+                ;;
+            esac
+
+            if [ -z "${api_key:-}" ]; then
+              echo "ERROR: missing API key for $abi" >&2
+              push_failed=1
+              continue
+            fi
+
+            for nupkg in "$dir"/*.nupkg; do
+              found=1
+              lower_id="$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')"
+              base="${feed_url%/v3/index.json}"
+              url="$base/v3/package/$lower_id/$version/$lower_id.$version.nupkg"
+
+              if curl -fsI --max-time 30 "$url" > /dev/null 2>&1; then
+                tmp="$(mktemp -d)"
+                if ! curl -fsSL --max-time 120 -o "$tmp/existing.nupkg" "$url"; then
+                  echo "ERROR: could not download existing $package_id $version" >&2
+                  rm -rf "$tmp"
+                  push_failed=1
+                  continue
+                fi
+                if ! unzip -p "$tmp/existing.nupkg" \
+                  runtimes/linux-loongarch64/native/libe_sqlite3.so > "$tmp/existing.so" 2>/dev/null; then
+                  echo "ERROR: $feed_name already has $package_id $version without a LoongArch asset;" >&2
+                  echo "       lnuget cannot replace a published version; a feed admin must hard-delete it." >&2
+                  rm -rf "$tmp"
+                  push_failed=1
+                  continue
+                fi
+                existing_sha="$(sha256sum "$tmp/existing.so" | cut -d' ' -f1)"
+                if [ "$existing_sha" = "$so_sha256" ]; then
+                  echo "already present with matching LoongArch .so: $package_id $version"
+                  rm -rf "$tmp"
+                  continue
+                fi
+                echo "ERROR: $feed_name already has $package_id $version with a different LoongArch .so;" >&2
+                echo "       existing $existing_sha != built $so_sha256; hard delete required." >&2
+                rm -rf "$tmp"
+                push_failed=1
+                continue
+              fi
+
+              echo "pushing $(basename "$nupkg") to $feed_name"
+              if ! dotnet nuget push "$nupkg" \
+                --source "$feed_name" \
+                --api-key "$api_key" \
+                --skip-duplicate \
+                --timeout 120 \
+                --configfile loongarch/nuget.publish.config; then
+                echo "ERROR: push failed for $(basename "$nupkg")" >&2
+                push_failed=1
+                continue
+              fi
+
+              for attempt in 1 2 3 4 5; do
+                if curl -fsI --max-time 30 "$url" > /dev/null; then
+                  break
+                fi
+                if [ "$attempt" -eq 5 ]; then
+                  echo "ERROR: package is not available after push: $url" >&2
+                  push_failed=1
+                  continue 2
+                fi
+                sleep 5
+              done
+              echo "verified $base package $package_id $version"
+            done
+          done
+
+          if [ "$found" -eq 0 ]; then
+            echo "ERROR: no SQLite packages were pushed" >&2
+            exit 1
+          fi
+
+          if [ "$push_failed" -ne 0 ]; then
+            echo "ERROR: one or more SQLite packages failed to push" >&2
+            exit 1
+          fi
+
+  mirror:
+    needs: plan
+    if: ${{ inputs.mirror }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.mirror_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.404
+
+      - name: Mirror managed packages
+        env:
+          ABI: ${{ matrix.abi }}
+          MANAGED_VERSION: ${{ matrix.managed_version }}
+          FEED_NAME: ${{ matrix.feed_name }}
+          FEED_URL: ${{ matrix.feed_url }}
+          API_KEY_NUGET: ${{ secrets.LOONGSON_API_KEY_NUGET || vars.LOONGSON_API_KEY_NUGET }}
+          API_KEY_LNUGET: ${{ secrets.LOONGSON_API_KEY_LNUGET || vars.LOONGSON_API_KEY_LNUGET }}
+        run: |
+          set -euo pipefail
+
+          case "$ABI" in
+            abi1) api_key="$API_KEY_NUGET" ;;
+            abi2) api_key="$API_KEY_LNUGET" ;;
+            *)
+              echo "ERROR: unknown ABI $ABI" >&2
+              exit 1
+              ;;
+          esac
+
+          if [ -z "${api_key:-}" ]; then
+            echo "ERROR: missing API key for $ABI" >&2
+            exit 1
+          fi
+
+          feed_name="$FEED_NAME"
+          feed_base="${FEED_URL%/v3/index.json}"
+
+          packages="$(python3 - <<'PY'
+          import json
+
+          data = json.load(open("loongarch/versions-3x.json"))
+          print("\n".join(data.get("managed_packages", [])))
+          PY
+          )"
+
+          for package_id in $packages; do
+            if [ "$package_id" = "SQLite" ]; then
+              echo "ERROR: refusing to mirror the official SQLite package" >&2
+              exit 1
+            fi
+
+            lower_id="$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')"
+            url="$feed_base/v3/package/$lower_id/$MANAGED_VERSION/$lower_id.$MANAGED_VERSION.nupkg"
+            if curl -fsI --max-time 30 "$url" > /dev/null 2>&1; then
+              echo "already present: $package_id $MANAGED_VERSION"
+              continue
+            fi
+
+            nupkg="/tmp/$lower_id.$MANAGED_VERSION.nupkg"
+            echo "downloading $package_id $MANAGED_VERSION"
+            curl -fL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 900 \
+              -o "$nupkg" \
+              "https://www.nuget.org/api/v2/package/$package_id/$MANAGED_VERSION"
+
+            echo "pushing $package_id $MANAGED_VERSION to $feed_name"
+            dotnet nuget push "$nupkg" \
+              --source "$feed_name" \
+              --api-key "$api_key" \
+              --skip-duplicate \
+              --timeout 120 \
+              --configfile loongarch/nuget.publish.config
+
+            for attempt in 1 2 3 4 5; do
+              if curl -fsI --max-time 30 "$url" > /dev/null; then
+                break
+              fi
+              if [ "$attempt" -eq 5 ]; then
+                echo "ERROR: package is not available after push: $url" >&2
+                exit 1
+              fi
+              sleep 5
+            done
+            echo "verified $feed_base package $package_id $MANAGED_VERSION"
+          done

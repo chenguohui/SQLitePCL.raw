@@ -14,7 +14,7 @@ internal static class Program
         string Id,
         string NativeFile,
         string LoongArchSo,
-        string TargetsPath);
+        string? TargetsPath);
 
     private static LibLayout GetLayout(string id, Dictionary<string, string> options)
     {
@@ -25,6 +25,10 @@ internal static class Program
                 "sqlitepclraw.lib.e_sqlite3" => "libe_sqlite3.so",
                 "sqlitepclraw.lib.e_sqlcipher" => "libe_sqlcipher.so",
                 "sqlitepclraw.lib.e_sqlite3mc" => "libe_sqlite3mc.so",
+                // SQLitePCLRaw 3.x uses the SQLite package as the native carrier.
+                // The alternate-name packages use the same native file name.
+                "sqlite" => "libe_sqlite3.so",
+                "sourcegear.sqlite3" => "libe_sqlite3.so",
                 _ => throw new ArgumentException($"unknown lib package id {id}; pass --native-file")
             };
 
@@ -33,12 +37,21 @@ internal static class Program
             throw new ArgumentException($"invalid native file name: {nativeFile}");
         }
 
+        // 3.x packages (SQLite / SourceGear.sqlite3) have no net461 targets
+        // file; modern .NET selects the RID asset without a targets patch.
+        var skipTargets = options.ContainsKey("skip-targets");
+
         return new LibLayout(
             id,
             nativeFile,
             $"runtimes/{LoongArchRid}/native/{nativeFile}",
-            $"buildTransitive/net461/{id}.targets");
+            skipTargets ? null : $"buildTransitive/net461/{id}.targets");
     }
+
+    private static bool IsSupportedPackageId(string id) =>
+        id.StartsWith("SQLitePCLRaw.lib.", StringComparison.OrdinalIgnoreCase)
+        || id.Equals("SQLite", StringComparison.OrdinalIgnoreCase)
+        || id.Equals("SourceGear.sqlite3", StringComparison.OrdinalIgnoreCase);
 
     private static int Main(string[] args)
     {
@@ -108,7 +121,7 @@ internal static class Program
             version = nuspec.GetVersion().ToNormalizedString();
         }
 
-        if (!id.StartsWith("SQLitePCLRaw.lib.", StringComparison.OrdinalIgnoreCase))
+        if (!IsSupportedPackageId(id))
         {
             throw new InvalidOperationException($"unexpected package id: {id}");
         }
@@ -126,13 +139,16 @@ internal static class Program
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         File.Copy(so, destination, overwrite: true);
 
-        var targets = Path.Combine(staging, layout.TargetsPath.Replace('/', Path.DirectorySeparatorChar));
-        if (!File.Exists(targets))
+        if (layout.TargetsPath is not null)
         {
-            throw new FileNotFoundException("net461 targets not found in the official package", targets);
-        }
+            var targets = Path.Combine(staging, layout.TargetsPath.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(targets))
+            {
+                throw new FileNotFoundException("net461 targets not found in the official package", targets);
+            }
 
-        PatchTargets(targets, layout.NativeFile);
+            PatchTargets(targets, layout.NativeFile);
+        }
 
         Directory.CreateDirectory(outputDir);
         var output = Path.Combine(outputDir, $"{id}.{version}.nupkg");
@@ -268,7 +284,8 @@ internal static class Program
             }
         }
 
-        if (!TargetsContainsLoongArch(repacked, layout.TargetsPath))
+        if (layout.TargetsPath is not null
+            && !TargetsContainsLoongArch(repacked, layout.TargetsPath))
         {
             throw new InvalidOperationException("net461 targets does not reference linux-loongarch64");
         }
@@ -441,8 +458,8 @@ internal static class Program
     {
         Console.Error.WriteLine("""
             usage:
-              repack pack   --official <nupkg> --so <lib.so> --out <dir> [--native-file <name>] [--work <dir>]
-              repack verify --official <nupkg> --repacked <nupkg> [--so <lib.so>] [--native-file <name>]
+              repack pack   --official <nupkg> --so <lib.so> --out <dir> [--native-file <name>] [--skip-targets] [--work <dir>]
+              repack verify --official <nupkg> --repacked <nupkg> [--so <lib.so>] [--native-file <name>] [--skip-targets]
             """);
     }
 }

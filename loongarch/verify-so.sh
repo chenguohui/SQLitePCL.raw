@@ -16,6 +16,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$WORK/build.env"
 
+# Optional 3.x checks. Empty for 2.x, so existing packages are unaffected.
+EXPECT_SYMBOLS="${EXPECT_SYMBOLS:-}"
+EXPECT_COMPILE_OPTIONS="${EXPECT_COMPILE_OPTIONS:-}"
+
 fail() {
     echo "ERROR: $*" >&2
     exit 1
@@ -54,6 +58,18 @@ fi
 stub_count="$(nm -D --defined-only "$SO" | grep -cE 'sqlite3_(key|rekey)(_v2)?$' || true)"
 [ "$stub_count" -eq 4 ] || fail "expected 4 sqlite3_key/rekey stubs, found $stub_count"
 
+for symbol in $EXPECT_SYMBOLS; do
+    nm -D --defined-only "$SO" | awk '{print $3}' | grep -x "$symbol" > /dev/null \
+        || fail "expected symbol $symbol not found in $SO"
+done
+
+# Do not use grep -q here: with pipefail, strings gets SIGPIPE and the
+# pipeline exits 141 even though the option was found.
+for option in $EXPECT_COMPILE_OPTIONS; do
+    strings -a "$SO" | grep -x "$option" > /dev/null \
+        || fail "expected compile option $option not found in $SO"
+done
+
 unexpected_needed="$(readelf -d "$SO" | grep 'NEEDED' | grep -v 'libc\.so\.6' || true)"
 [ -z "$unexpected_needed" ] || fail "unexpected NEEDED entries: $unexpected_needed"
 
@@ -66,3 +82,5 @@ echo "  max glibc:  ${max_glibc:-<none>} (baseline $MAX_GLIBC)"
 echo "  sqlite:     $SQLITE_VERSION"
 echo "  source id:  ${our_source_id:-<unknown>}"
 echo "  stubs:      $stub_count"
+echo "  symbols:    ${EXPECT_SYMBOLS:-<none>}"
+echo "  options:    ${EXPECT_COMPILE_OPTIONS:-<none>}"

@@ -15,6 +15,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$WORK/build.env"
 
+# Optional extra defines for 3.x (space-separated, e.g.
+# "-DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_PREUPDATE_HOOK").
+# Empty for 2.x so the existing packages are reproduced unchanged.
+# shellcheck disable=SC2206
+EXTRA_DEFINES=(${EXTRA_DEFINES:-})
+
 ROOTFS_DIR="${ROOTFS_DIR:-/crossrootfs/loongarch64}"
 SQLITE3_C="$(find "$WORK/sqlite-src" -name sqlite3.c -type f -print -quit)"
 
@@ -36,6 +42,7 @@ clang --target=loongarch64-linux-gnu --sysroot="$ROOTFS_DIR" \
     -DSQLITE_ENABLE_SNAPSHOT \
     -DSQLITE_DEFAULT_FOREIGN_KEYS=1 \
     -DNDEBUG \
+    "${EXTRA_DEFINES[@]}" \
     -DSQLITE_OS_UNIX \
     -fuse-ld=lld \
     -Wl,-soname,libe_sqlite3.so \
