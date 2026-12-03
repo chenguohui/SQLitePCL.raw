@@ -378,10 +378,20 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    needs: native
+    needs: [plan, native]
     if: ${{ inputs.publish }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.native_matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      VERSION: ${{ matrix.version }}
+      ABI: ${{ matrix.abi }}
+      PACKAGE_ID: ${{ matrix.package_id }}
+      FEED_NAME: ${{ matrix.feed_name }}
+      FEED_URL: ${{ matrix.feed_url }}
+      API_KEY_SECRET: ${{ matrix.api_key_secret }}
     steps:
       - uses: actions/checkout@v4
 
@@ -391,121 +401,98 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: sqlite-native-*
-          path: artifacts
+          name: sqlite-native-${{ matrix.version }}-${{ matrix.abi }}
+          path: artifact
 
-      - name: Push SQLite packages
+      - name: Push SQLite package
         env:
           API_KEY_NUGET: ${{ secrets.LOONGSON_API_KEY_NUGET || vars.LOONGSON_API_KEY_NUGET }}
           API_KEY_LNUGET: ${{ secrets.LOONGSON_API_KEY_LNUGET || vars.LOONGSON_API_KEY_LNUGET }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
+          nupkg="$(find artifact -name '*.nupkg' -print -quit)"
+          provenance="$(find artifact -name provenance.json -print -quit)"
+          [ -f "$nupkg" ] || { echo "ERROR: package not found" >&2; exit 1; }
+          [ -f "$provenance" ] || { echo "ERROR: provenance not found" >&2; exit 1; }
+          so_sha256="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["so_sha256"])' "$provenance")"
+          musl_so_sha256="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("musl_so_sha256") or "")' "$provenance")"
 
-          found=0
-          push_failed=0
-
-          for dir in artifacts/sqlite-native-*; do
-            [ -d "$dir" ] || continue
-            provenance="$dir/provenance.json"
-            [ -f "$provenance" ] || {
-              echo "ERROR: missing $provenance" >&2
+          case "$ABI" in
+            abi1) api_key="$API_KEY_NUGET" ;;
+            abi2) api_key="$API_KEY_LNUGET" ;;
+            *)
+              echo "ERROR: unknown ABI $ABI" >&2
               exit 1
-            }
+              ;;
+          esac
 
-            version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$provenance")"
-            abi="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["abi"])' "$provenance")"
-            package_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["package_id"])' "$provenance")"
-            feed_name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["feed_name"])' "$provenance")"
-            feed_url="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["feed_url"])' "$provenance")"
-            so_sha256="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["so_sha256"])' "$provenance")"
+          if [ -z "${api_key:-}" ]; then
+            echo "ERROR: missing API key for $ABI" >&2
+            exit 1
+          fi
 
-            case "$abi" in
-              abi1) api_key="$API_KEY_NUGET" ;;
-              abi2) api_key="$API_KEY_LNUGET" ;;
-              *)
-                echo "ERROR: unknown ABI $abi" >&2
-                exit 1
-                ;;
-            esac
+          lower_id="$(printf '%s' "$PACKAGE_ID" | tr '[:upper:]' '[:lower:]')"
+          base="${FEED_URL%/v3/index.json}"
+          url="$base/v3/package/$lower_id/$VERSION/$lower_id.$VERSION.nupkg"
 
-            if [ -z "${api_key:-}" ]; then
-              echo "ERROR: missing API key for $abi" >&2
-              push_failed=1
-              continue
+          if curl -fsI --max-time 30 "$url" > /dev/null 2>&1; then
+            tmp="$(mktemp -d)"
+            if ! curl -fsSL --max-time 300 -o "$tmp/existing.nupkg" "$url"; then
+              echo "ERROR: could not download existing $PACKAGE_ID $VERSION" >&2
+              rm -rf "$tmp"
+              exit 1
             fi
-
-            for nupkg in "$dir"/*.nupkg; do
-              found=1
-              lower_id="$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')"
-              base="${feed_url%/v3/index.json}"
-              url="$base/v3/package/$lower_id/$version/$lower_id.$version.nupkg"
-
-              if curl -fsI --max-time 30 "$url" > /dev/null 2>&1; then
-                tmp="$(mktemp -d)"
-                if ! curl -fsSL --max-time 120 -o "$tmp/existing.nupkg" "$url"; then
-                  echo "ERROR: could not download existing $package_id $version" >&2
-                  rm -rf "$tmp"
-                  push_failed=1
-                  continue
-                fi
-                if ! unzip -p "$tmp/existing.nupkg" \
-                  runtimes/linux-loongarch64/native/libe_sqlite3.so > "$tmp/existing.so" 2>/dev/null; then
-                  echo "ERROR: $feed_name already has $package_id $version without a LoongArch asset;" >&2
-                  echo "       lnuget cannot replace a published version; a feed admin must hard-delete it." >&2
-                  rm -rf "$tmp"
-                  push_failed=1
-                  continue
-                fi
-                existing_sha="$(sha256sum "$tmp/existing.so" | cut -d' ' -f1)"
-                if [ "$existing_sha" = "$so_sha256" ]; then
-                  echo "already present with matching LoongArch .so: $package_id $version"
-                  rm -rf "$tmp"
-                  continue
-                fi
-                echo "ERROR: $feed_name already has $package_id $version with a different LoongArch .so;" >&2
-                echo "       existing $existing_sha != built $so_sha256; hard delete required." >&2
+            if ! unzip -p "$tmp/existing.nupkg" \
+              runtimes/linux-loongarch64/native/libe_sqlite3.so > "$tmp/existing.so" 2>/dev/null; then
+              echo "ERROR: $FEED_NAME already has $PACKAGE_ID $VERSION without a LoongArch asset;" >&2
+              echo "       lnuget cannot replace a published version; a feed admin must hard-delete it." >&2
+              rm -rf "$tmp"
+              exit 1
+            fi
+            existing_sha="$(sha256sum "$tmp/existing.so" | cut -d' ' -f1)"
+            if [ -n "$musl_so_sha256" ]; then
+              if ! unzip -p "$tmp/existing.nupkg" \
+                runtimes/linux-musl-loongarch64/native/libe_sqlite3.so > "$tmp/existing-musl.so" 2>/dev/null; then
+                echo "ERROR: $FEED_NAME already has $PACKAGE_ID $VERSION without a musl LoongArch asset;" >&2
                 rm -rf "$tmp"
-                push_failed=1
-                continue
+                exit 1
               fi
-
-              echo "pushing $(basename "$nupkg") to $feed_name"
-              if ! dotnet nuget push "$nupkg" \
-                --source "$feed_name" \
-                --api-key "$api_key" \
-                --skip-duplicate \
-                --timeout 120 \
-                --configfile loongarch/nuget.publish.config; then
-                echo "ERROR: push failed for $(basename "$nupkg")" >&2
-                push_failed=1
-                continue
+              existing_musl_sha="$(sha256sum "$tmp/existing-musl.so" | cut -d' ' -f1)"
+              if [ "$existing_musl_sha" != "$musl_so_sha256" ]; then
+                echo "ERROR: $FEED_NAME already has $PACKAGE_ID $VERSION with a different musl .so;" >&2
+                echo "       existing $existing_musl_sha != built $musl_so_sha256; hard delete required." >&2
+                rm -rf "$tmp"
+                exit 1
               fi
+            fi
+            rm -rf "$tmp"
+            if [ "$existing_sha" = "$so_sha256" ]; then
+              echo "already present with matching LoongArch .so: $PACKAGE_ID $VERSION"
+              exit 0
+            fi
+            echo "ERROR: $FEED_NAME already has $PACKAGE_ID $VERSION with a different LoongArch .so;" >&2
+            echo "       existing $existing_sha != built $so_sha256; hard delete required." >&2
+            exit 1
+          fi
 
-              for attempt in 1 2 3 4 5; do
-                if curl -fsI --max-time 30 "$url" > /dev/null; then
-                  break
-                fi
-                if [ "$attempt" -eq 5 ]; then
-                  echo "ERROR: package is not available after push: $url" >&2
-                  push_failed=1
-                  continue 2
-                fi
-                sleep 5
-              done
-              echo "verified $base package $package_id $version"
-            done
+          echo "pushing $(basename "$nupkg") to $FEED_NAME"
+          dotnet nuget push "$nupkg" \
+            --source "$FEED_NAME" \
+            --api-key "$api_key" \
+            --skip-duplicate \
+            --timeout 600 \
+            --configfile loongarch/nuget.publish.config
+
+          for attempt in {1..30}; do
+            if curl -fsI --max-time 30 "$url" > /dev/null; then
+              echo "verified $base package $PACKAGE_ID $VERSION"
+              exit 0
+            fi
+            echo "waiting for $PACKAGE_ID $VERSION to appear (attempt $attempt)"
+            sleep 10
           done
-
-          if [ "$found" -eq 0 ]; then
-            echo "ERROR: no SQLite packages were pushed" >&2
-            exit 1
-          fi
-
-          if [ "$push_failed" -ne 0 ]; then
-            echo "ERROR: one or more SQLite packages failed to push" >&2
-            exit 1
-          fi
+          echo "ERROR: package is not available after push: $url" >&2
+          exit 1
 
   mirror:
     needs: plan
