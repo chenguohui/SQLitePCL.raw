@@ -276,6 +276,12 @@ Workflow inputs (`loongarch-3x.yml`):
 - `mirror`: mirror the official `SQLitePCLRaw` 3.0.5 managed packages
   (default `false`; the official `SQLite` package is never mirrored).
 
+Each `native` job runs `verify-report-3x.py` and writes a markdown verification
+table to `$GITHUB_STEP_SUMMARY` and `out/verification.md`; the `report` job
+combines the six reports into one summary. The table covers the pinned hashes,
+source id, ELF flags, GLIBC baseline, symbols, compile options, package
+contents, restore selection, and (ABI2) the qemu smoke test.
+
 Local dry run:
 
 ```sh

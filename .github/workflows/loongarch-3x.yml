@@ -155,6 +155,7 @@ jobs:
             "$nupkg" \
             "$WORK" \
             "$BUNDLE_VERSION"
+          touch "$WORK/restore.ok"
 
       - name: Prepare qemu user mode
         if: matrix.abi == 'abi2'
@@ -180,6 +181,13 @@ jobs:
             -w /work \
             "$image" \
             bash loongarch/qemu-test.sh "/artifacts/$(basename "$WORK")"
+          touch "$WORK/qemu.ok"
+
+      - name: Write verification report
+        run: |
+          set -euo pipefail
+          nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          python3 loongarch/verify-report-3x.py "$WORK" "$nupkg"
 
       - name: Write provenance
         env:
@@ -245,7 +253,38 @@ jobs:
           path: |
             ${{ env.WORK }}/out/*.nupkg
             ${{ env.WORK }}/out/provenance.json
+            ${{ env.WORK }}/out/verification.md
           if-no-files-found: error
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlite-verify-${{ matrix.version }}-${{ matrix.abi }}
+          path: ${{ env.WORK }}/out/verification.md
+          if-no-files-found: error
+
+  report:
+    needs: native
+    if: ${{ needs.native.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sqlite-verify-*
+          path: verify
+
+      - name: Combine verification reports
+        run: |
+          set -euo pipefail
+          {
+            echo "# SQLite 3.x LoongArch verification"
+            echo
+            for f in verify/*/verification.md; do
+              [ -f "$f" ] || continue
+              cat "$f"
+              echo
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: native
