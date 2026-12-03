@@ -8,10 +8,37 @@ using NuGet.Versioning;
 
 internal static class Program
 {
-    private const string PackageId = "SQLitePCLRaw.lib.e_sqlite3";
     private const string LoongArchRid = "linux-loongarch64";
-    private const string LoongArchSo = $"runtimes/{LoongArchRid}/native/libe_sqlite3.so";
-    private const string TargetsPath = "buildTransitive/net461/SQLitePCLRaw.lib.e_sqlite3.targets";
+
+    private sealed record LibLayout(
+        string Id,
+        string NativeFile,
+        string LoongArchSo,
+        string TargetsPath);
+
+    private static LibLayout GetLayout(string id, Dictionary<string, string> options)
+    {
+        var nativeFile = options.TryGetValue("native-file", out var configured) && !string.IsNullOrWhiteSpace(configured)
+            ? configured
+            : id.ToLowerInvariant() switch
+            {
+                "sqlitepclraw.lib.e_sqlite3" => "libe_sqlite3.so",
+                "sqlitepclraw.lib.e_sqlcipher" => "libe_sqlcipher.so",
+                "sqlitepclraw.lib.e_sqlite3mc" => "libe_sqlite3mc.so",
+                _ => throw new ArgumentException($"unknown lib package id {id}; pass --native-file")
+            };
+
+        if (!nativeFile.StartsWith("lib", StringComparison.Ordinal) || !nativeFile.EndsWith(".so", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"invalid native file name: {nativeFile}");
+        }
+
+        return new LibLayout(
+            id,
+            nativeFile,
+            $"runtimes/{LoongArchRid}/native/{nativeFile}",
+            $"buildTransitive/net461/{id}.targets");
+    }
 
     private static int Main(string[] args)
     {
@@ -81,10 +108,12 @@ internal static class Program
             version = nuspec.GetVersion().ToNormalizedString();
         }
 
-        if (!string.Equals(id, PackageId, StringComparison.OrdinalIgnoreCase))
+        if (!id.StartsWith("SQLitePCLRaw.lib.", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException($"unexpected package id: {id}");
         }
+
+        var layout = GetLayout(id, options);
 
         // Drop the upstream signature and the OPC metadata. PackageBuilder
         // regenerates [Content_Types].xml, _rels and the core-properties part.
@@ -93,17 +122,17 @@ internal static class Program
         DeleteDirectoryIfExists(Path.Combine(staging, "_rels"));
         DeleteDirectoryIfExists(Path.Combine(staging, "package"));
 
-        var destination = Path.Combine(staging, LoongArchSo.Replace('/', Path.DirectorySeparatorChar));
+        var destination = Path.Combine(staging, layout.LoongArchSo.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         File.Copy(so, destination, overwrite: true);
 
-        var targets = Path.Combine(staging, TargetsPath.Replace('/', Path.DirectorySeparatorChar));
+        var targets = Path.Combine(staging, layout.TargetsPath.Replace('/', Path.DirectorySeparatorChar));
         if (!File.Exists(targets))
         {
             throw new FileNotFoundException("net461 targets not found in the official package", targets);
         }
 
-        PatchTargets(targets);
+        PatchTargets(targets, layout.NativeFile);
 
         Directory.CreateDirectory(outputDir);
         var output = Path.Combine(outputDir, $"{id}.{version}.nupkg");
@@ -150,6 +179,17 @@ internal static class Program
         var repacked = Require(options, "repacked");
         options.TryGetValue("so", out var so);
 
+        string repackedId;
+        string repackedVersion;
+        using (var repackedReader = new PackageArchiveReader(repacked))
+        {
+            var repackedNuspec = repackedReader.NuspecReader;
+            repackedId = repackedNuspec.GetId();
+            repackedVersion = repackedNuspec.GetVersion().ToNormalizedString();
+        }
+
+        var layout = GetLayout(repackedId, options);
+
         var officialEntries = ReadEntries(official);
         var repackedEntries = ReadEntries(repacked);
 
@@ -182,7 +222,7 @@ internal static class Program
                 throw new InvalidOperationException($"missing from repacked package: {path}");
             }
 
-            if (string.Equals(path, TargetsPath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(path, layout.TargetsPath, StringComparison.OrdinalIgnoreCase))
             {
                 // The targets file is intentionally patched.
                 continue;
@@ -206,7 +246,7 @@ internal static class Program
                 continue;
             }
 
-            if (string.Equals(path, LoongArchSo, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(path, layout.LoongArchSo, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -214,39 +254,32 @@ internal static class Program
             throw new InvalidOperationException($"unexpected file in repacked package: {path}");
         }
 
-        if (!repackedEntries.ContainsKey(LoongArchSo))
+        if (!repackedEntries.ContainsKey(layout.LoongArchSo))
         {
-            throw new InvalidOperationException($"repacked package is missing {LoongArchSo}");
+            throw new InvalidOperationException($"repacked package is missing {layout.LoongArchSo}");
         }
 
         if (!string.IsNullOrEmpty(so))
         {
             var expected = Sha256(so);
-            if (!string.Equals(expected, repackedEntries[LoongArchSo], StringComparison.Ordinal))
+            if (!string.Equals(expected, repackedEntries[layout.LoongArchSo], StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("LoongArch .so in the package does not match the input file");
             }
         }
 
-        if (!TargetsContainsLoongArch(repacked, TargetsPath))
+        if (!TargetsContainsLoongArch(repacked, layout.TargetsPath))
         {
             throw new InvalidOperationException("net461 targets does not reference linux-loongarch64");
         }
 
-        using var reader = new PackageArchiveReader(repacked);
-        var nuspec = reader.NuspecReader;
-        if (!string.Equals(nuspec.GetId(), PackageId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException($"unexpected package id: {nuspec.GetId()}");
-        }
-
-        Console.WriteLine($"verified {nuspec.GetId()} {nuspec.GetVersion().ToNormalizedString()}");
+        Console.WriteLine($"verified {repackedId} {repackedVersion}");
         Console.WriteLine($"  files compared: {officialEntries.Count} official, {repackedEntries.Count} repacked");
-        Console.WriteLine($"  loongarch: {repackedEntries[LoongArchSo]}");
+        Console.WriteLine($"  loongarch: {repackedEntries[layout.LoongArchSo]}");
         return 0;
     }
 
-    private static void PatchTargets(string path)
+    private static void PatchTargets(string path, string nativeFile)
     {
         XNamespace ns = "http://schemas.microsoft.com/developer/msbuild/2003";
         var document = XDocument.Load(path);
@@ -285,9 +318,10 @@ internal static class Program
 
         if (!alreadyPatched)
         {
+            var nativePath = $@"runtimes\linux-loongarch64\native\{nativeFile}";
             group.Add(new XElement(ns + "Content",
-                new XAttribute("Include", @"$(MSBuildThisFileDirectory)..\..\runtimes\linux-loongarch64\native\libe_sqlite3.so"),
-                new XElement(ns + "Link", @"runtimes\linux-loongarch64\native\libe_sqlite3.so"),
+                new XAttribute("Include", $@"$(MSBuildThisFileDirectory)..\..\{nativePath}"),
+                new XElement(ns + "Link", nativePath),
                 new XElement(ns + "CopyToOutputDirectory", "PreserveNewest"),
                 new XElement(ns + "Pack", "false")));
         }
@@ -407,8 +441,8 @@ internal static class Program
     {
         Console.Error.WriteLine("""
             usage:
-              repack pack   --official <nupkg> --so <libe_sqlite3.so> --out <dir> [--work <dir>]
-              repack verify --official <nupkg> --repacked <nupkg> [--so <libe_sqlite3.so>]
+              repack pack   --official <nupkg> --so <lib.so> --out <dir> [--native-file <name>] [--work <dir>]
+              repack verify --official <nupkg> --repacked <nupkg> [--so <lib.so>] [--native-file <name>]
             """);
     }
 }
