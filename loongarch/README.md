@@ -41,7 +41,7 @@ clang --target=loongarch64-linux-gnu --sysroot="$ROOTFS_DIR" \
 |---|---|---|
 | 2.1.9 | 3.46.0 | no net9.0 targets in the upstream package |
 | 2.1.10 | 3.46.1 | |
-| 2.1.11 | 3.49.1 | ABI2 already exists on lnuget; rebuilt and pushed without `--skip-duplicate` to overwrite it |
+| 2.1.11 | 3.49.1 | ABI2 already exists on lnuget; the workflow deletes it and pushes the new build (the feed rejects same-version PUT) |
 | 2.1.12 | 3.53.3 | same native binaries as 2.1.13 |
 | 2.1.13 | 3.53.3 | |
 | 2.1.14 | 3.54.0 | |
@@ -70,8 +70,9 @@ The matrix is one job per `(version, abi)`:
 7. upload the nupkg and a provenance JSON.
 
 The `publish` job downloads the artifacts and pushes each ABI to its feed.
-`2.1.11` on `abi2` is pushed without `--skip-duplicate` so the feed replaces
-the older package; everything else uses `--skip-duplicate`.
+`2.1.11` on `abi2` is special: lnuget rejects a same-version `PUT` with 409,
+but supports `DELETE`, so the workflow deletes the existing package first and
+then pushes the new build. Everything else uses `--skip-duplicate`.
 
 ### Building a single version
 
@@ -84,7 +85,9 @@ one entry to `versions.json` first:
 - `amalgamation_url` / `amalgamation_sha256`: the matching sqlite.org zip;
 - `official_nupkg_url` / `official_nupkg_sha256`: the nuget.org package;
 - `tag` / `commit`: the upstream tag and commit for provenance;
-- `overwrite_abi2`: only needed when an ABI2 package already exists.
+- `overwrite_abi2`: only needed when an ABI2 package already exists. This
+  makes the publish job delete the existing version from lnuget before pushing
+  the new one; deletion is irreversible.
 
 Then dispatch the workflow with `versions=2.1.15`. The matrix generator rejects
 versions that are not present in `versions.json`, so the pinned hashes are

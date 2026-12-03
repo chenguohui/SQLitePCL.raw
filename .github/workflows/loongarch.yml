@@ -261,10 +261,7 @@ jobs:
     needs: build
     if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        abi: [abi1, abi2]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -274,43 +271,21 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: nupkg-${{ matrix.abi }}-*
+          pattern: nupkg-*
           path: artifacts
 
       - name: Push packages
         env:
-          ABI: ${{ matrix.abi }}
           API_KEY_NUGET: ${{ secrets.LOONGSON_API_KEY_NUGET || vars.LOONGSON_API_KEY_NUGET }}
           API_KEY_LNUGET: ${{ secrets.LOONGSON_API_KEY_LNUGET || vars.LOONGSON_API_KEY_LNUGET }}
         run: |
           set -euo pipefail
           shopt -s nullglob
 
-          case "$ABI" in
-            abi1)
-              feed_name=loongnix
-              feed_base=https://nuget.loongnix.cn
-              api_key="$API_KEY_NUGET"
-              ;;
-            abi2)
-              feed_name=lnuget
-              feed_base=https://lnuget.loongnix.cn
-              api_key="$API_KEY_LNUGET"
-              ;;
-            *)
-              echo "ERROR: unknown ABI $ABI" >&2
-              exit 1
-              ;;
-          esac
-
-          if [ -z "${api_key:-}" ]; then
-            echo "ERROR: missing API key for $ABI" >&2
-            exit 1
-          fi
-
           found=0
           push_failed=0
-          for dir in artifacts/nupkg-${ABI}-*; do
+
+          for dir in artifacts/nupkg-*; do
             [ -d "$dir" ] || continue
             provenance="$dir/provenance.json"
             [ -f "$provenance" ] || {
@@ -318,12 +293,36 @@ jobs:
               exit 1
             }
 
+            version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$provenance")"
+            abi="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["abi"])' "$provenance")"
             publish="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["publish"]).lower())' "$provenance")"
             overwrite="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["overwrite"]).lower())' "$provenance")"
-            version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$provenance")"
+
+            case "$abi" in
+              abi1)
+                feed_name=loongnix
+                feed_base=https://nuget.loongnix.cn
+                api_key="$API_KEY_NUGET"
+                ;;
+              abi2)
+                feed_name=lnuget
+                feed_base=https://lnuget.loongnix.cn
+                api_key="$API_KEY_LNUGET"
+                ;;
+              *)
+                echo "ERROR: unknown ABI $abi in $provenance" >&2
+                exit 1
+                ;;
+            esac
+
+            if [ -z "${api_key:-}" ]; then
+              echo "ERROR: missing API key for $abi" >&2
+              push_failed=1
+              continue
+            fi
 
             if [ "$publish" != "true" ]; then
-              echo "skipping $version / $ABI (publish=false)"
+              echo "skipping $version / $abi (publish=false)"
               continue
             fi
 
@@ -337,11 +336,48 @@ jobs:
               if [ "$overwrite" != "true" ]; then
                 push_args+=(--skip-duplicate)
               else
-                echo "overwrite requested for $version / $ABI"
+                echo "overwrite requested for $version / $abi"
+                delete_url="$feed_base/api/v2/package/sqlitepclraw.lib.e_sqlite3/$version"
+                echo "deleting existing $version / $abi from $feed_name"
+                delete_code="$(curl -sS -o /tmp/nuget-delete-response.txt -w '%{http_code}' \
+                  -X DELETE -H "X-NuGet-ApiKey: $api_key" "$delete_url")"
+                case "$delete_code" in
+                  200|202|204|404)
+                    echo "delete status $delete_code"
+                    ;;
+                  *)
+                    echo "ERROR: delete failed with status $delete_code" >&2
+                    cat /tmp/nuget-delete-response.txt >&2 || true
+                    push_failed=1
+                    continue
+                    ;;
+                esac
+
+                package_url="$feed_base/v3/package/sqlitepclraw.lib.e_sqlite3/$version/sqlitepclraw.lib.e_sqlite3.$version.nupkg"
+                for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                  code="$(curl -s -o /dev/null -w '%{http_code}' -I "$package_url")"
+                  [ "$code" = "404" ] && break
+                  sleep 5
+                done
+                if [ "$code" != "404" ]; then
+                  echo "WARNING: v3 endpoint still returns $code after delete; attempting push anyway" >&2
+                fi
               fi
 
               echo "pushing $(basename "$nupkg") to $feed_name"
-              if ! dotnet nuget push "$nupkg" "${push_args[@]}"; then
+              pushed=0
+              for attempt in 1 2 3 4 5; do
+                if dotnet nuget push "$nupkg" "${push_args[@]}"; then
+                  pushed=1
+                  break
+                fi
+                if [ "$overwrite" != "true" ]; then
+                  break
+                fi
+                echo "push attempt $attempt failed; waiting for the delete to propagate"
+                sleep 5
+              done
+              if [ "$pushed" -ne 1 ]; then
                 echo "ERROR: push failed for $(basename "$nupkg")" >&2
                 push_failed=1
                 continue
@@ -354,7 +390,8 @@ jobs:
                 fi
                 if [ "$attempt" -eq 5 ]; then
                   echo "ERROR: package is not available after push: $url" >&2
-                  exit 1
+                  push_failed=1
+                  continue 2
                 fi
                 sleep 5
               done
@@ -363,11 +400,11 @@ jobs:
           done
 
           if [ "$found" -eq 0 ]; then
-            echo "ERROR: no packages were pushed for $ABI" >&2
+            echo "ERROR: no packages were pushed" >&2
             exit 1
           fi
 
           if [ "$push_failed" -ne 0 ]; then
-            echo "ERROR: one or more packages failed to push for $ABI" >&2
+            echo "ERROR: one or more packages failed to push" >&2
             exit 1
           fi
