@@ -107,6 +107,23 @@ jobs:
             "${{ matrix.abi }}" \
             "$WORK"
 
+      - name: Fetch musl SQLite source
+        if: matrix.kind == 'source' && matrix.abi == 'abi2'
+        run: |
+          set -euo pipefail
+          rm -rf "$WORK/musl"
+          mkdir -p "$WORK/musl"
+          cp -a "$WORK/sqlite-src" "$WORK/musl/"
+          cp "$WORK/stubs.c" "$WORK/musl/"
+          cp "$WORK/official.nupkg" "$WORK/musl/"
+          cp "$WORK/amalgamation.zip" "$WORK/musl/"
+          cp "$WORK/official-linux-x64.so" "$WORK/musl/"
+          ./loongarch/fetch-verify.sh \
+            "${{ matrix.version }}" \
+            "${{ matrix.abi }}" \
+            "$WORK/musl" \
+            musl
+
       - name: Fetch cb sources and official package
         if: matrix.kind == 'cb'
         run: |
@@ -120,6 +137,13 @@ jobs:
         run: |
           set -euo pipefail
           image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
+          docker pull "$image"
+
+      - name: Pull musl cross-build image
+        if: matrix.kind == 'source' && matrix.abi == 'abi2'
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/musl/build.env")"
           docker pull "$image"
 
       - name: Build e_sqlite3 shared library
@@ -137,6 +161,22 @@ jobs:
               "${{ matrix.version }}" \
               "${{ matrix.abi }}" \
               "/artifacts/$(basename "$WORK")"
+
+      - name: Build musl e_sqlite3 shared library
+        if: matrix.kind == 'source' && matrix.abi == 'abi2'
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/musl/build.env")"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$(dirname "$WORK"):/artifacts" \
+            -w /work \
+            "$image" \
+            bash loongarch/build-so.sh \
+              "${{ matrix.version }}" \
+              "${{ matrix.abi }}" \
+              "/artifacts/$(basename "$WORK")/musl"
 
       - name: Build cb shared library
         if: matrix.kind == 'cb'
@@ -162,6 +202,15 @@ jobs:
             "${{ matrix.abi }}" \
             "$WORK"
 
+      - name: Verify musl e_sqlite3 shared library
+        if: matrix.kind == 'source' && matrix.abi == 'abi2'
+        run: |
+          ./loongarch/verify-so.sh \
+            "$WORK/musl/libe_sqlite3.so" \
+            "${{ matrix.version }}" \
+            "${{ matrix.abi }}" \
+            "$WORK/musl"
+
       - name: Verify cb shared library
         if: matrix.kind == 'cb'
         run: |
@@ -172,20 +221,30 @@ jobs:
       - name: Repack official package
         run: |
           set -euo pipefail
+          musl_args=()
+          if [ "${{ matrix.kind }}" = "source" ] && [ "${{ matrix.abi }}" = "abi2" ]; then
+            musl_args=(--musl-so "$WORK/musl/libe_sqlite3.so")
+          fi
           dotnet run --project loongarch/repack -- pack \
             --official "$WORK/official.nupkg" \
             --so "$WORK/${{ matrix.native_file }}" \
             --out "$WORK/out" \
-            --work "$WORK/repack-work"
+            --work "$WORK/repack-work" \
+            "${musl_args[@]}"
 
       - name: Verify package contents
         run: |
           set -euo pipefail
           nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          musl_args=()
+          if [ "${{ matrix.kind }}" = "source" ] && [ "${{ matrix.abi }}" = "abi2" ]; then
+            musl_args=(--musl-so "$WORK/musl/libe_sqlite3.so")
+          fi
           dotnet run --project loongarch/repack -- verify \
             --official "$WORK/official.nupkg" \
             --repacked "$nupkg" \
-            --so "$WORK/${{ matrix.native_file }}"
+            --so "$WORK/${{ matrix.native_file }}" \
+            "${musl_args[@]}"
 
       - name: Verify NuGet asset selection
         if: matrix.kind == 'source'
@@ -196,7 +255,18 @@ jobs:
             "${{ matrix.version }}" \
             "${{ matrix.abi }}" \
             "$nupkg" \
-            "$WORK"
+            "$WORK" \
+            linux-loongarch64
+          touch "$WORK/restore.ok"
+          if [ "${{ matrix.abi }}" = "abi2" ]; then
+            ./loongarch/verify-restore.sh \
+              "${{ matrix.version }}" \
+              "${{ matrix.abi }}" \
+              "$nupkg" \
+              "$WORK" \
+              linux-musl-loongarch64
+            touch "$WORK/restore-musl.ok"
+          fi
 
       - name: Prepare qemu user mode
         if: matrix.kind == 'source' && matrix.abi == 'abi2'
@@ -222,6 +292,35 @@ jobs:
             -w /work \
             "$image" \
             bash loongarch/qemu-test.sh "/artifacts/$(basename "$WORK")"
+          touch "$WORK/qemu.ok"
+
+      - name: qemu functional test (musl)
+        if: matrix.kind == 'source' && matrix.abi == 'abi2'
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/musl/build.env")"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v /tmp/qemu-loongarch64-static:/usr/bin/qemu-loongarch64-static:ro \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$(dirname "$WORK"):/artifacts" \
+            -w /work \
+            "$image" \
+            bash loongarch/qemu-test.sh "/artifacts/$(basename "$WORK")/musl"
+          touch "$WORK/qemu-musl.ok"
+
+      - name: Write verification report
+        if: matrix.kind == 'source'
+        run: |
+          set -euo pipefail
+          nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          musl_args=()
+          if [ "${{ matrix.abi }}" = "abi2" ]; then
+            musl_args=(--musl-so "$WORK/musl/libe_sqlite3.so")
+          fi
+          python3 loongarch/verify-report-3x.py "$WORK" "$nupkg" \
+            --versions-file loongarch/versions.json \
+            "${musl_args[@]}"
 
       - name: Write provenance
         env:
@@ -247,6 +346,7 @@ jobs:
           work, nupkg = sys.argv[1:3]
           native_file = os.environ["NATIVE_FILE"]
           so = os.path.join(work, native_file)
+          musl_so = os.path.join(work, "musl", native_file)
 
           def sha256(path):
               digest = hashlib.sha256()
@@ -273,6 +373,8 @@ jobs:
               "api_key_secret": os.environ["API_KEY_SECRET"],
               "source_id": match.group(1) if match else None,
               "so_sha256": sha256(so),
+              "musl_so_sha256": sha256(musl_so) if os.path.exists(musl_so) else None,
+              "rids": ["linux-loongarch64"] + (["linux-musl-loongarch64"] if os.path.exists(musl_so) else []),
               "nupkg_sha256": sha256(nupkg),
           }
 
@@ -290,6 +392,37 @@ jobs:
             ${{ env.WORK }}/out/*.nupkg
             ${{ env.WORK }}/out/provenance.json
           if-no-files-found: error
+
+      - name: Upload verification report
+        if: matrix.kind == 'source'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-${{ matrix.version }}-${{ matrix.abi }}-${{ matrix.lib }}
+          path: ${{ env.WORK }}/out/verification.md
+          if-no-files-found: error
+
+  report:
+    needs: native
+    if: ${{ needs.native.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verify-*
+          path: verify
+
+      - name: Combine verification reports
+        run: |
+          set -euo pipefail
+          {
+            echo "# SQLitePCLRaw 2.x LoongArch verification"
+            echo
+            for f in verify/*/verification.md; do
+              [ -f "$f" ] || continue
+              cat "$f"
+              echo
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: native
@@ -348,35 +481,67 @@ jobs:
               continue
             fi
 
+            musl_so_sha256="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("musl_so_sha256") or "")' "$provenance")"
+
             for nupkg in "$dir"/*.nupkg; do
               found=1
+              lower_id="$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')"
+              base="${feed_url%/v3/index.json}"
+              url="$base/v3/package/$lower_id/$version/$lower_id.$version.nupkg"
+
+              if [ -n "$musl_so_sha256" ] && curl -fsI --max-time 30 "$url" > /dev/null 2>&1; then
+                tmp="$(mktemp -d)"
+                if ! curl -fsSL --max-time 300 -o "$tmp/existing.nupkg" "$url"; then
+                  echo "ERROR: could not download existing $package_id $version" >&2
+                  rm -rf "$tmp"
+                  push_failed=1
+                  continue
+                fi
+                if ! unzip -p "$tmp/existing.nupkg" \
+                  runtimes/linux-musl-loongarch64/native/libe_sqlite3.so > "$tmp/existing-musl.so" 2>/dev/null; then
+                  echo "ERROR: $feed_name already has $package_id $version without a musl asset;" >&2
+                  echo "       lnuget cannot replace a published version; hard-delete and republish." >&2
+                  rm -rf "$tmp"
+                  push_failed=1
+                  continue
+                fi
+                existing_musl_sha="$(sha256sum "$tmp/existing-musl.so" | cut -d' ' -f1)"
+                rm -rf "$tmp"
+                if [ "$existing_musl_sha" = "$musl_so_sha256" ]; then
+                  echo "already present with matching musl .so: $package_id $version"
+                  continue
+                fi
+                echo "ERROR: $feed_name already has $package_id $version with a different musl .so;" >&2
+                echo "       hard-delete required before republishing." >&2
+                push_failed=1
+                continue
+              fi
+
               echo "pushing $(basename "$nupkg") to $feed_name"
               if ! dotnet nuget push "$nupkg" \
                 --source "$feed_name" \
                 --api-key "$api_key" \
                 --skip-duplicate \
-                --timeout 120 \
+                --timeout 600 \
                 --configfile loongarch/nuget.publish.config; then
                 echo "ERROR: push failed for $(basename "$nupkg")" >&2
                 push_failed=1
                 continue
               fi
 
-              lower_id="$(printf '%s' "$package_id" | tr 'A-Z' 'a-z')"
-              base="${feed_url%/v3/index.json}"
-              url="$base/v3/package/$lower_id/$version/$lower_id.$version.nupkg"
-              for attempt in 1 2 3 4 5; do
+              for attempt in {1..10}; do
                 if curl -fsI --max-time 30 "$url" > /dev/null; then
+                  echo "verified $base package $package_id $version"
                   break
                 fi
-                if [ "$attempt" -eq 5 ]; then
+                if [ "$attempt" -eq 10 ]; then
                   echo "ERROR: package is not available after push: $url" >&2
                   push_failed=1
                   continue 2
                 fi
-                sleep 5
+                echo "waiting for $package_id $version to appear (attempt $attempt)"
+                sleep 10
               done
-              echo "verified $base package $package_id $version"
             done
           done
 
@@ -444,7 +609,7 @@ jobs:
           )"
 
           for package_id in $packages; do
-            lower_id="$(printf '%s' "$package_id" | tr 'A-Z' 'a-z')"
+            lower_id="$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')"
             url="$feed_base/v3/package/$lower_id/$VERSION/$lower_id.$VERSION.nupkg"
             if curl -fsI --max-time 30 "$url" > /dev/null 2>&1; then
               echo "already present: $package_id $VERSION"

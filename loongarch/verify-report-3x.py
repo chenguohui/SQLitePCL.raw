@@ -87,6 +87,11 @@ def main(argv):
     parser.add_argument("workdir")
     parser.add_argument("nupkg")
     parser.add_argument("--musl-so", default=None)
+    parser.add_argument(
+        "--versions-file",
+        default="loongarch/versions-3x.json",
+        help="versions JSON (2.x uses loongarch/versions.json)",
+    )
     args = parser.parse_args(argv[1:])
 
     work = args.workdir
@@ -103,9 +108,25 @@ def main(argv):
     amalgamation = os.path.join(work, "amalgamation.zip")
     official_x64 = os.path.join(work, "official-linux-x64.so")
 
-    data = json.load(open(os.path.join(ROOT, "loongarch", "versions-3x.json")))
+    versions_path = args.versions_file
+    if not os.path.isabs(versions_path):
+        versions_path = os.path.join(ROOT, versions_path)
+    data = json.load(open(versions_path))
     entry = next(v for v in data["versions"] if v["version"] == version)
     musl_meta = data.get("musl", {})
+
+    # 2.x patches buildTransitive/net461/<id>.targets; that file is expected
+    # to differ from the official package. 3.x uses --skip-targets.
+    skip_targets = env.get("SKIP_TARGETS", "false").lower() == "true"
+    package_id = env.get("PKG_ID", "SQLite")
+    patched_targets = None
+    if not skip_targets and package_id:
+        patched_targets = "buildTransitive/net461/{}.targets".format(package_id)
+
+    def is_ignored(name):
+        if ignored(name):
+            return True
+        return patched_targets is not None and name.lower() == patched_targets.lower()
 
     expect_symbols = env.get("EXPECT_SYMBOLS", "").split()
     expect_options = env.get("EXPECT_COMPILE_OPTIONS", "").split()
@@ -281,7 +302,7 @@ def main(argv):
         changed = []
         missing = []
         for name in official_names:
-            if ignored(name):
+            if is_ignored(name):
                 continue
             compared += 1
             if name not in repacked_names:
@@ -300,7 +321,7 @@ def main(argv):
         unexpected = [
             name
             for name in repacked_names
-            if not ignored(name)
+            if not is_ignored(name)
             and name not in official_names
             and name not in allowed_assets
         ]
@@ -320,16 +341,17 @@ def main(argv):
                     expected_sha,
                 )
 
+    restore_detail = "bundle_e_sqlite3 -> {}/{}".format(package_id, version)
     add(
         "restore selects LoongArch asset (glibc)",
         os.path.exists(os.path.join(work, "restore.ok")),
-        "bundle_e_sqlite3 -> SQLite/{}".format(version),
+        restore_detail,
     )
     if musl_so:
         add(
             "restore selects LoongArch asset (musl)",
             os.path.exists(os.path.join(work, "restore-musl.ok")),
-            "bundle_e_sqlite3 -> SQLite/{}".format(version),
+            restore_detail,
         )
 
     if abi == "abi2":
@@ -355,7 +377,7 @@ def main(argv):
     result = "PASS" if failures == 0 else "FAIL"
     variant = " (glibc + musl)" if musl_so else " (glibc)"
     markdown = [
-        "### SQLite {} / {}{} — {}".format(version, abi, variant, result),
+        "### {} {} / {}{} — {}".format(package_id, version, abi, variant, result),
         "",
         "| Check | Result | Detail |",
         "|---|---|---|",

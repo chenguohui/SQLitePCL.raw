@@ -234,6 +234,26 @@ Workflow inputs:
 - `publish`: push the native packages.
 - `mirror`: mirror the official managed packages for 2.1.9-2.1.14.
 
+### 2.x musl support (ABI2)
+
+For `SQLitePCLRaw.lib.e_sqlite3` 2.1.9–2.1.14, the ABI2 package also gets
+`runtimes/linux-musl-loongarch64/native/libe_sqlite3.so`, built with the
+`...cross-loongarch64-musl` image (new-world ABI, target
+`loongarch64-linux-musl`, NEEDED `libc.musl-loongarch64.so.1`). ABI1 remains
+glibc-only; `lib.e_sqlcipher` / `lib.e_sqlite3mc` remain glibc-only.
+
+The 2.x musl asset uses the existing 2.x build flags, matching the 2.x glibc
+LoongArch asset (it does not add the 3.x SESSION/PREUPDATE_HOOK/GEOPOLY/
+SYSTEM_MALLOC flags). .NET 8 does not recognize `linux-musl-loongarch64` in
+its RID graph; the restore check adds the RID on the fly, and .NET 10+
+supports it natively.
+
+**Important:** the 2.1.9–2.1.14 ABI2 packages were published to lnuget before
+musl support. lnuget cannot replace a published version, so a feed admin must
+hard-delete the existing ABI2 packages before republishing them with musl.
+The publish job now refuses to silently skip an existing package that lacks
+the musl asset; it fails with a hard-delete message.
+
 ## 3.x: the SQLite package
 
 SQLitePCLRaw 3.x moved the native carrier from `SQLitePCLRaw.lib.e_sqlite3`
