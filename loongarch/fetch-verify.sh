@@ -116,6 +116,8 @@ fi
 {
     printf 'VERSION=%q\n' "$VERSION"
     printf 'ABI=%q\n' "$ABI"
+    printf 'LIB=%q\n' "e_sqlite3"
+    printf 'NATIVE_FILE=%q\n' "libe_sqlite3.so"
     printf 'SQLITE_VERSION=%q\n' "$SQLITE_VERSION"
     printf 'PKG_ID=%q\n' "$PKG_ID"
     printf 'IMAGE=%q\n' "$IMAGE"

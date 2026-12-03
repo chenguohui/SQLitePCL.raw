@@ -60,46 +60,58 @@ hash is empty.
 
 `.github/workflows/loongarch.yml` is manual (`workflow_dispatch`). Inputs:
 
-- `versions`: comma-separated versions; empty means all.
+- `versions`: comma-separated versions; empty means all in `versions.json`.
 - `abi`: `both`, `abi1`, or `abi2`.
-- `publish`: whether to push to the feeds (first run is allowed to publish).
+- `publish`: push the native packages to the feeds.
+- `mirror`: mirror the official managed packages to the feeds.
 
-The matrix is one job per `(version, abi)`:
+The matrix is one job per `(version, abi, lib)`:
 
-1. download and verify the official nupkg and the SQLite amalgamation;
-2. pull the image and cross-compile the `.so`;
-3. assert ELF flags, glibc baseline, SQLite version/source id, stubs, `NEEDED`;
-4. repack and verify the package;
-5. restore a sample project with `-r linux-loongarch64` and check asset
-   selection;
-6. (ABI2) run a qemu functional smoke test;
-7. upload the nupkg and a provenance JSON.
+- `lib=e_sqlite3`: download the official nupkg and the sqlite.org
+  amalgamation, cross-compile with `build-so.sh`, verify with `verify-so.sh`,
+  run the NuGet asset-selection test and (ABI2) the qemu smoke test.
+- `lib=e_sqlcipher` / `lib=e_sqlite3mc`: download the official nupkg, the cb
+  sources at the pinned commit, and libtomcrypt (SQLCipher), cross-compile
+  with `build-cb-lib.sh`, and verify with `verify-cb-lib.sh`.
+- Both paths then repack the official nupkg with the LoongArch `.so` and
+  upload the package plus a provenance JSON.
 
-The `publish` job downloads the artifacts and pushes each ABI to its feed.
-`2.1.11` on `abi2` already exists. lnuget rejects a same-version `PUT` with
-409; its `DELETE` only unlists the package and does not free the version, so
-the workflow keeps the existing package and uses `--skip-duplicate`. The
-delete/re-push path remains available for feeds that implement a hard delete
-via `overwrite_abi2`.
+The `publish` job pushes each artifact with `--skip-duplicate`. Packages that
+already exist are skipped. `lnuget`'s `DELETE` only unlists a package and
+does not free the version, so same-version replacement is not supported. The
+`mirror` job copies the official managed packages for the selected versions;
+packages already on the feed are skipped.
 
-### Building a single version
+### Adding a new version
 
-The `versions` input narrows the matrix, for example `versions=2.1.14` or
-`versions=2.1.13,2.1.14`. To add a future release (for example 2.1.15), add
-one entry to `versions.json` first:
+To add a future release (for example 2.1.15), add one entry to
+`versions.json`:
 
 - `version`: the SQLitePCLRaw package version;
 - `sqlite`: the SQLite version embedded in the official package;
 - `amalgamation_url` / `amalgamation_sha256`: the matching sqlite.org zip;
 - `official_nupkg_url` / `official_nupkg_sha256`: the nuget.org package;
 - `tag` / `commit`: the upstream tag and commit for provenance;
-- `overwrite_abi2`: only for feeds that support a hard `DELETE`. lnuget's
-  `DELETE` only unlists; the version remains occupied and a re-push still
-  returns 409. Do not set this for lnuget.
+- `native_libs`: `["e_sqlite3"]` for 2.1.12+ (upstream only publishes the
+  e_sqlite3 set); add `e_sqlcipher`/`e_sqlite3mc` only when their official
+  nupkgs exist and `native_nupkgs` pins them;
+- `managed_packages`: the official managed package IDs that exist for that
+  version (check the flat-container index on nuget.org).
 
-Then dispatch the workflow with `versions=2.1.15`. The matrix generator rejects
-versions that are not present in `versions.json`, so the pinned hashes are
-always used.
+For 2.1.15 the expected managed set is the same as 2.1.14 (`core`, `ugly`,
+`provider.e_sqlite3`, `provider.dynamic_cdecl`, `provider.dynamic_stdcall`,
+`provider.internal`, `provider.sqlite3`, `bundle_e_sqlite3`), unless upstream
+changes it. Then dispatch:
+
+```bash
+gh workflow run loongarch.yml \
+  --repo chenguohui/SQLitePCL.raw --ref loongarch-ci \
+  -f versions=2.1.15 -f abi=both -f publish=true -f mirror=true
+```
+
+The matrix generator rejects versions that are not present in
+`versions.json`, so the pinned hashes are always used. Verify the feed URLs
+and run a `dotnet restore -r linux-loongarch64` check afterwards.
 
 ## Local validation
 
@@ -154,7 +166,7 @@ and output nupkg SHA256. Keep these manifests with the release records.
 
 ## Full 2.1.x release
 
-`loongarch-full.yml` fills the rest of the 2.1.x set:
+`loongarch.yml` handles the whole 2.1.x set:
 
 - **2.1.9-2.1.11**: the 19 managed packages are mirrored unchanged from
   nuget.org, and the three native packages are produced here. `lib.e_sqlite3`
