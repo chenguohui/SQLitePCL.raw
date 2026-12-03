@@ -57,8 +57,8 @@ jobs:
         run: |
           set -euo pipefail
           json="$(python3 loongarch/gen_matrix.py)"
-          native="$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["native"],separators=(",",":")))' "$json")"
-          mirror="$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["mirror"],separators=(",",":")))' "$json")"
+          native="$(python3 -c 'import json,sys; print(json.dumps({"include": json.loads(sys.argv[1])["native"]},separators=(",",":")))' "$json")"
+          mirror="$(python3 -c 'import json,sys; print(json.dumps({"include": json.loads(sys.argv[1])["mirror"]},separators=(",",":")))' "$json")"
           printf '%s\n' "$native" | python3 -m json.tool
           echo "native_matrix=$native" >> "$GITHUB_OUTPUT"
           echo "mirror_matrix=$mirror" >> "$GITHUB_OUTPUT"
