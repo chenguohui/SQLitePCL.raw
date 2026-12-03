@@ -52,8 +52,7 @@
       "amalgamation_url": "https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip",
       "amalgamation_sha256": "6cebd1d8403fc58c30e93939b246f3e6e58d0765a5cd50546f16c00fd805d2c3",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.11",
-      "official_nupkg_sha256": "6667df6c73609cb51db0f6e29229440228715e5d4c79d2014355f3b7ddb6e81c",
-      "overwrite_abi2": true
+      "official_nupkg_sha256": "6667df6c73609cb51db0f6e29229440228715e5d4c79d2014355f3b7ddb6e81c"
     },
     {
       "version": "2.1.12",

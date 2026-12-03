@@ -41,7 +41,7 @@ clang --target=loongarch64-linux-gnu --sysroot="$ROOTFS_DIR" \
 |---|---|---|
 | 2.1.9 | 3.46.0 | no net9.0 targets in the upstream package |
 | 2.1.10 | 3.46.1 | |
-| 2.1.11 | 3.49.1 | ABI2 already exists on lnuget; the workflow deletes it and pushes the new build (the feed rejects same-version PUT) |
+| 2.1.11 | 3.49.1 | ABI2 already exists on lnuget; the existing package is kept (the feed only unlists on DELETE and does not free the version) |
 | 2.1.12 | 3.53.3 | same native binaries as 2.1.13 |
 | 2.1.13 | 3.53.3 | |
 | 2.1.14 | 3.54.0 | |
@@ -70,9 +70,11 @@ The matrix is one job per `(version, abi)`:
 7. upload the nupkg and a provenance JSON.
 
 The `publish` job downloads the artifacts and pushes each ABI to its feed.
-`2.1.11` on `abi2` is special: lnuget rejects a same-version `PUT` with 409,
-but supports `DELETE`, so the workflow deletes the existing package first and
-then pushes the new build. Everything else uses `--skip-duplicate`.
+`2.1.11` on `abi2` already exists. lnuget rejects a same-version `PUT` with
+409; its `DELETE` only unlists the package and does not free the version, so
+the workflow keeps the existing package and uses `--skip-duplicate`. The
+delete/re-push path remains available for feeds that implement a hard delete
+via `overwrite_abi2`.
 
 ### Building a single version
 
@@ -85,9 +87,9 @@ one entry to `versions.json` first:
 - `amalgamation_url` / `amalgamation_sha256`: the matching sqlite.org zip;
 - `official_nupkg_url` / `official_nupkg_sha256`: the nuget.org package;
 - `tag` / `commit`: the upstream tag and commit for provenance;
-- `overwrite_abi2`: only needed when an ABI2 package already exists. This
-  makes the publish job delete the existing version from lnuget before pushing
-  the new one; deletion is irreversible.
+- `overwrite_abi2`: only for feeds that support a hard `DELETE`. lnuget's
+  `DELETE` only unlists; the version remains occupied and a re-push still
+  returns 409. Do not set this for lnuget.
 
 Then dispatch the workflow with `versions=2.1.15`. The matrix generator rejects
 versions that are not present in `versions.json`, so the pinned hashes are
