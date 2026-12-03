@@ -259,6 +259,13 @@ checks the corresponding symbols/compile options in `verify-so.sh`. Those
 checks are driven by `EXPECT_SYMBOLS` / `EXPECT_COMPILE_OPTIONS` from
 `build.env`, so 2.x builds are unchanged.
 
+For ABI2 the package also gets
+`runtimes/linux-musl-loongarch64/native/libe_sqlite3.so`, built with the
+`...cross-loongarch64-musl` image (new-world ABI, target
+`loongarch64-linux-musl`, NEEDED `libc.musl-loongarch64.so.1`). ABI1 remains
+glibc-only. .NET 10+ recognizes the `linux-musl-loongarch64` RID natively;
+the .NET 8 restore check adds the RID to the SDK's RID graph on the fly.
+
 Version matrix:
 
 | `SQLite` | official nupkg SHA256 | amalgamation SHA256 |

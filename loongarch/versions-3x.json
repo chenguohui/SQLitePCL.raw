@@ -40,6 +40,9 @@
       "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns8",
       "expected_flags": "0x3",
       "max_glibc": "2.28",
+      "target_triple": "loongarch64-linux-gnu",
+      "rid": "linux-loongarch64",
+      "libc_needed": "libc.so.6",
       "feed_name": "loongnix",
       "feed_url": "https://nuget.loongnix.cn/v3/index.json",
       "api_key_secret": "LOONGSON_API_KEY_NUGET"
@@ -49,10 +52,25 @@
       "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns23",
       "expected_flags": "0x43",
       "max_glibc": "2.38",
+      "target_triple": "loongarch64-linux-gnu",
+      "rid": "linux-loongarch64",
+      "libc_needed": "libc.so.6",
       "feed_name": "lnuget",
       "feed_url": "https://lnuget.loongnix.cn/v3/index.json",
       "api_key_secret": "LOONGSON_API_KEY_LNUGET"
     }
+  },
+  "musl": {
+    "description": "LoongArch new world ABI 2.0 (musl)",
+    "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-musl",
+    "expected_flags": "0x43",
+    "max_glibc": "2.38",
+    "target_triple": "loongarch64-linux-musl",
+    "rid": "linux-musl-loongarch64",
+    "libc_needed": "libc.musl-loongarch64.so.1",
+    "feed_name": "lnuget",
+    "feed_url": "https://lnuget.loongnix.cn/v3/index.json",
+    "api_key_secret": "LOONGSON_API_KEY_LNUGET"
   },
   "versions": [
     {

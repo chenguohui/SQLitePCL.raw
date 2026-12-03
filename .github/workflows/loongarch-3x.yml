@@ -89,15 +89,37 @@ jobs:
         env:
           VERSIONS_FILE: loongarch/versions-3x.json
         run: |
+          set -euo pipefail
           ./loongarch/fetch-verify.sh \
             "${{ matrix.version }}" \
             "${{ matrix.abi }}" \
             "$WORK"
+          if [ "${{ matrix.musl }}" = "true" ]; then
+            rm -rf "$WORK/musl"
+            mkdir -p "$WORK/musl"
+            cp -a "$WORK/sqlite-src" "$WORK/musl/"
+            cp "$WORK/stubs.c" "$WORK/musl/"
+            cp "$WORK/official.nupkg" "$WORK/musl/"
+            cp "$WORK/amalgamation.zip" "$WORK/musl/"
+            cp "$WORK/official-linux-x64.so" "$WORK/musl/"
+            VERSIONS_FILE=loongarch/versions-3x.json ./loongarch/fetch-verify.sh \
+              "${{ matrix.version }}" \
+              "${{ matrix.abi }}" \
+              "$WORK/musl" \
+              musl
+          fi
 
       - name: Pull cross-build image
         run: |
           set -euo pipefail
           image="$(sed -n 's/^IMAGE=//p' "$WORK/build.env")"
+          docker pull "$image"
+
+      - name: Pull musl cross-build image
+        if: matrix.musl
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/musl/build.env")"
           docker pull "$image"
 
       - name: Build LoongArch e_sqlite3
@@ -115,6 +137,22 @@ jobs:
               "${{ matrix.abi }}" \
               "/artifacts/$(basename "$WORK")"
 
+      - name: Build musl e_sqlite3
+        if: matrix.musl
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/musl/build.env")"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$(dirname "$WORK"):/artifacts" \
+            -w /work \
+            "$image" \
+            bash loongarch/build-so.sh \
+              "${{ matrix.version }}" \
+              "${{ matrix.abi }}" \
+              "/artifacts/$(basename "$WORK")/musl"
+
       - name: Verify LoongArch e_sqlite3
         run: |
           ./loongarch/verify-so.sh \
@@ -123,27 +161,46 @@ jobs:
             "${{ matrix.abi }}" \
             "$WORK"
 
+      - name: Verify musl e_sqlite3
+        if: matrix.musl
+        run: |
+          ./loongarch/verify-so.sh \
+            "$WORK/musl/libe_sqlite3.so" \
+            "${{ matrix.version }}" \
+            "${{ matrix.abi }}" \
+            "$WORK/musl"
+
       - name: Repack SQLite package
         run: |
           set -euo pipefail
+          musl_args=()
+          if [ "${{ matrix.musl }}" = "true" ]; then
+            musl_args=(--musl-so "$WORK/musl/libe_sqlite3.so")
+          fi
           dotnet run --project loongarch/repack -- pack \
             --official "$WORK/official.nupkg" \
             --so "$WORK/libe_sqlite3.so" \
             --native-file "$NATIVE_FILE" \
             --skip-targets \
             --out "$WORK/out" \
-            --work "$WORK/repack-work"
+            --work "$WORK/repack-work" \
+            "${musl_args[@]}"
 
       - name: Verify package contents
         run: |
           set -euo pipefail
           nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
+          musl_args=()
+          if [ "${{ matrix.musl }}" = "true" ]; then
+            musl_args=(--musl-so "$WORK/musl/libe_sqlite3.so")
+          fi
           dotnet run --project loongarch/repack -- verify \
             --official "$WORK/official.nupkg" \
             --repacked "$nupkg" \
             --native-file "$NATIVE_FILE" \
             --skip-targets \
-            --so "$WORK/libe_sqlite3.so"
+            --so "$WORK/libe_sqlite3.so" \
+            "${musl_args[@]}"
 
       - name: Verify NuGet asset selection
         run: |
@@ -154,8 +211,20 @@ jobs:
             "${{ matrix.abi }}" \
             "$nupkg" \
             "$WORK" \
-            "$BUNDLE_VERSION"
+            "$BUNDLE_VERSION" \
+            linux-loongarch64
           touch "$WORK/restore.ok"
+          if [ "${{ matrix.musl }}" = "true" ]; then
+            musl_rid="$(sed -n 's/^RID=//p' "$WORK/musl/build.env")"
+            ./loongarch/verify-restore-3x.sh \
+              "${{ matrix.version }}" \
+              "${{ matrix.abi }}" \
+              "$nupkg" \
+              "$WORK" \
+              "$BUNDLE_VERSION" \
+              "$musl_rid"
+            touch "$WORK/restore-musl.ok"
+          fi
 
       - name: Prepare qemu user mode
         if: matrix.abi == 'abi2'
@@ -183,11 +252,30 @@ jobs:
             bash loongarch/qemu-test.sh "/artifacts/$(basename "$WORK")"
           touch "$WORK/qemu.ok"
 
+      - name: qemu functional test (musl)
+        if: matrix.musl
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^IMAGE=//p' "$WORK/musl/build.env")"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v /tmp/qemu-loongarch64-static:/usr/bin/qemu-loongarch64-static:ro \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$(dirname "$WORK"):/artifacts" \
+            -w /work \
+            "$image" \
+            bash loongarch/qemu-test.sh "/artifacts/$(basename "$WORK")/musl"
+          touch "$WORK/qemu-musl.ok"
+
       - name: Write verification report
         run: |
           set -euo pipefail
           nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
-          python3 loongarch/verify-report-3x.py "$WORK" "$nupkg"
+          musl_args=()
+          if [ "${{ matrix.musl }}" = "true" ]; then
+            musl_args=(--musl-so "$WORK/musl/libe_sqlite3.so")
+          fi
+          python3 loongarch/verify-report-3x.py "$WORK" "$nupkg" "${musl_args[@]}"
 
       - name: Write provenance
         env:
@@ -207,6 +295,7 @@ jobs:
           work, nupkg = sys.argv[1:3]
           native_file = os.environ["NATIVE_FILE"]
           so = os.path.join(work, native_file)
+          musl_so = os.path.join(work, "musl", native_file)
           official = os.path.join(work, "official.nupkg")
           amalgamation = os.path.join(work, "amalgamation.zip")
 
@@ -237,6 +326,8 @@ jobs:
               "official_nupkg_sha256": sha256(official),
               "amalgamation_sha256": sha256(amalgamation),
               "so_sha256": sha256(so),
+              "musl_so_sha256": sha256(musl_so) if os.path.exists(musl_so) else None,
+              "rids": ["linux-loongarch64"] + (["linux-musl-loongarch64"] if os.path.exists(musl_so) else []),
               "nupkg_sha256": sha256(nupkg),
           }
 

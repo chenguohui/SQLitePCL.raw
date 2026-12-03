@@ -19,6 +19,7 @@ source "$WORK/build.env"
 # Optional 3.x checks. Empty for 2.x, so existing packages are unaffected.
 EXPECT_SYMBOLS="${EXPECT_SYMBOLS:-}"
 EXPECT_COMPILE_OPTIONS="${EXPECT_COMPILE_OPTIONS:-}"
+LIBC_NEEDED="${LIBC_NEEDED:-libc.so.6}"
 
 fail() {
     echo "ERROR: $*" >&2
@@ -70,7 +71,7 @@ for option in $EXPECT_COMPILE_OPTIONS; do
         || fail "expected compile option $option not found in $SO"
 done
 
-unexpected_needed="$(readelf -d "$SO" | grep 'NEEDED' | grep -v 'libc\.so\.6' || true)"
+unexpected_needed="$(readelf -d "$SO" | grep 'NEEDED' | grep -vF "$LIBC_NEEDED" || true)"
 [ -z "$unexpected_needed" ] || fail "unexpected NEEDED entries: $unexpected_needed"
 
 readelf -d "$SO" | grep 'libe_sqlite3\.so' > /dev/null \
@@ -82,5 +83,6 @@ echo "  max glibc:  ${max_glibc:-<none>} (baseline $MAX_GLIBC)"
 echo "  sqlite:     $SQLITE_VERSION"
 echo "  source id:  ${our_source_id:-<unknown>}"
 echo "  stubs:      $stub_count"
+echo "  libc:       $LIBC_NEEDED"
 echo "  symbols:    ${EXPECT_SYMBOLS:-<none>}"
 echo "  options:    ${EXPECT_COMPILE_OPTIONS:-<none>}"

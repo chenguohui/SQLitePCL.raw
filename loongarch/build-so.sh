@@ -22,6 +22,7 @@ source "$WORK/build.env"
 EXTRA_DEFINES=(${EXTRA_DEFINES:-})
 
 ROOTFS_DIR="${ROOTFS_DIR:-/crossrootfs/loongarch64}"
+TARGET_TRIPLE="${TARGET_TRIPLE:-loongarch64-linux-gnu}"
 SQLITE3_C="$(find "$WORK/sqlite-src" -name sqlite3.c -type f -print -quit)"
 
 [ -n "$SQLITE3_C" ] || { echo "ERROR: sqlite3.c not found under $WORK/sqlite-src" >&2; exit 1; }
@@ -30,7 +31,7 @@ SQLITE3_C="$(find "$WORK/sqlite-src" -name sqlite3.c -type f -print -quit)"
 echo "building $VERSION / $ABI with $ROOTFS_DIR"
 echo "  source: $SQLITE3_C"
 
-clang --target=loongarch64-linux-gnu --sysroot="$ROOTFS_DIR" \
+clang --target="$TARGET_TRIPLE" --sysroot="$ROOTFS_DIR" \
     -shared -fPIC -O \
     -DSQLITE_ENABLE_COLUMN_METADATA \
     -DSQLITE_ENABLE_FTS3_PARENTHESIS \

@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 3 ]; then
-    echo "usage: $0 <package-version> <abi1|abi2> <workdir>" >&2
+if [ "$#" -ne 3 ] && [ "$#" -ne 4 ]; then
+    echo "usage: $0 <package-version> <abi1|abi2> <workdir> [glibc|musl]" >&2
     exit 2
 fi
 
 VERSION="$1"
 ABI="$2"
 WORK="$3"
+LIBC="${4:-glibc}"
+
+if [ "$LIBC" != "glibc" ] && [ "$LIBC" != "musl" ]; then
+    echo "ERROR: unknown libc: $LIBC (expected glibc or musl)" >&2
+    exit 2
+fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSIONS_FILE="${VERSIONS_FILE:-loongarch/versions.json}"
@@ -17,12 +23,12 @@ case "$VERSIONS_FILE" in
     *) JSON="$ROOT/$VERSIONS_FILE" ;;
 esac
 
-eval "$(python3 - "$JSON" "$VERSION" "$ABI" <<'PY'
+eval "$(python3 - "$JSON" "$VERSION" "$ABI" "$LIBC" <<'PY'
 import json
 import shlex
 import sys
 
-path, version, abi = sys.argv[1:4]
+path, version, abi, libc = sys.argv[1:5]
 data = json.load(open(path))
 
 try:
@@ -33,9 +39,25 @@ except StopIteration:
 if abi not in data["abis"]:
     raise SystemExit(f"unknown abi: {abi}")
 
-a = data["abis"][abi]
+if libc == "musl":
+    if "musl" not in data:
+        raise SystemExit("versions-3x.json has no musl block")
+    a = data["musl"]
+    target_triple = a["target_triple"]
+    rid = a["rid"]
+    libc_needed = a["libc_needed"]
+else:
+    a = data["abis"][abi]
+    target_triple = a.get("target_triple", "loongarch64-linux-gnu")
+    rid = a.get("rid", "linux-loongarch64")
+    libc_needed = a.get("libc_needed", "libc.so.6")
+
 values = {
     "PKG_ID": data["package_id"],
+    "LIBC": libc,
+    "TARGET_TRIPLE": target_triple,
+    "RID": rid,
+    "LIBC_NEEDED": libc_needed,
     "SQLITE_VERSION": v["sqlite"],
     "AMALGAMATION_URL": v["amalgamation_url"],
     "AMALGAMATION_SHA256": v["amalgamation_sha256"],
@@ -129,6 +151,10 @@ fi
     printf 'NATIVE_FILE=%q\n' "libe_sqlite3.so"
     printf 'SQLITE_VERSION=%q\n' "$SQLITE_VERSION"
     printf 'PKG_ID=%q\n' "$PKG_ID"
+    printf 'LIBC=%q\n' "$LIBC"
+    printf 'TARGET_TRIPLE=%q\n' "$TARGET_TRIPLE"
+    printf 'RID=%q\n' "$RID"
+    printf 'LIBC_NEEDED=%q\n' "$LIBC_NEEDED"
     printf 'IMAGE=%q\n' "$IMAGE"
     printf 'EXPECTED_FLAGS=%q\n' "$EXPECTED_FLAGS"
     printf 'MAX_GLIBC=%q\n' "$MAX_GLIBC"
@@ -145,8 +171,9 @@ fi
     printf 'SKIP_TARGETS=%q\n' "$SKIP_TARGETS"
 } > "$WORK/build.env"
 
-echo "prepared $VERSION / $ABI"
+echo "prepared $VERSION / $ABI / $LIBC"
 echo "  official nupkg: $WORK/official.nupkg"
 echo "  sqlite source:  $SQLITE3_C"
 echo "  sqlite version: $SQLITE_VERSION"
+echo "  target:         $TARGET_TRIPLE ($RID, $LIBC_NEEDED)"
 echo "  image:          $IMAGE"

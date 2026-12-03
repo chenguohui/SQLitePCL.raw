@@ -2,9 +2,11 @@
 """Write a markdown verification report for one SQLite 3.x build.
 
 The report is written to <workdir>/out/verification.md and appended to
-$GITHUB_STEP_SUMMARY when that variable is set.
+$GITHUB_STEP_SUMMARY when that variable is set. For ABI2 builds the optional
+musl library is included with --musl-so.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -15,7 +17,8 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NATIVE_ASSET = "runtimes/linux-loongarch64/native/libe_sqlite3.so"
+GLIBC_ASSET = "runtimes/linux-loongarch64/native/libe_sqlite3.so"
+MUSL_ASSET = "runtimes/linux-musl-loongarch64/native/libe_sqlite3.so"
 SOURCE_ID_RE = re.compile(
     r"^20\d\d-\d\d-\d\d \d\d:\d\d:\d\d [0-9a-f]{60,64}$"
 )
@@ -80,11 +83,16 @@ def ignored(name):
 
 
 def main(argv):
-    if len(argv) != 3:
-        print("usage: verify-report-3x.py <workdir> <repacked-nupkg>", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("workdir")
+    parser.add_argument("nupkg")
+    parser.add_argument("--musl-so", default=None)
+    args = parser.parse_args(argv[1:])
 
-    work, nupkg = argv[1], argv[2]
+    work = args.workdir
+    nupkg = args.nupkg
+    musl_so = args.musl_so
+
     env = read_env(os.path.join(work, "build.env"))
     version = env["VERSION"]
     abi = env["ABI"]
@@ -97,6 +105,7 @@ def main(argv):
 
     data = json.load(open(os.path.join(ROOT, "loongarch", "versions-3x.json")))
     entry = next(v for v in data["versions"] if v["version"] == version)
+    musl_meta = data.get("musl", {})
 
     expect_symbols = env.get("EXPECT_SYMBOLS", "").split()
     expect_options = env.get("EXPECT_COMPILE_OPTIONS", "").split()
@@ -116,6 +125,92 @@ def main(argv):
     def na(check, detail):
         rows.append((check, "N/A", detail))
 
+    def check_elf(label, path, expected_flags, max_glibc, libc_needed):
+        lines = strings(path)
+        line_set = set(lines)
+        add(
+            "SQLite version ({})".format(label),
+            sqlite_version in line_set,
+            sqlite_version,
+        )
+
+        source_id = next(
+            (line for line in lines if SOURCE_ID_RE.fullmatch(line)), None
+        )
+        add(
+            "SQLITE_SOURCE_ID ({})".format(label),
+            source_id is not None and source_id == official_source_id,
+            source_id or "<missing>",
+        )
+
+        flags = ""
+        for line in run("readelf", "-h", path).stdout.splitlines():
+            if line.strip().startswith("Flags:"):
+                flags = line.split("Flags:", 1)[1].strip()
+                break
+        add(
+            "ELF flags ({})".format(label),
+            expected_flags in flags,
+            "{} (expected {})".format(flags or "<missing>", expected_flags),
+        )
+
+        glibc_values = sorted(
+            set(re.findall(r"GLIBC_([0-9.]+)", run("objdump", "-T", path).stdout)),
+            key=version_tuple,
+        )
+        glibc_max = glibc_values[-1] if glibc_values else ""
+        add(
+            "GLIBC baseline ({})".format(label),
+            not glibc_max or version_tuple(glibc_max) <= version_tuple(max_glibc),
+            "max {} <= {}".format(glibc_max or "<none>", max_glibc),
+        )
+
+        symbol_names = set()
+        for line in run("nm", "-D", "--defined-only", path).stdout.splitlines():
+            parts = line.split()
+            if parts:
+                symbol_names.add(parts[-1])
+
+        missing_symbols = [name for name in expect_symbols if name not in symbol_names]
+        add(
+            "required symbols ({})".format(label),
+            not missing_symbols,
+            ", ".join(expect_symbols) or "<none>",
+        )
+
+        stub_count = sum(
+            1
+            for name in symbol_names
+            if re.fullmatch(r"sqlite3_(key|rekey)(_v2)?", name)
+        )
+        add(
+            "SQLCipher stubs ({})".format(label),
+            stub_count == 4,
+            "{}/4 sqlite3_key/rekey symbols".format(stub_count),
+        )
+
+        missing_options = [name for name in expect_options if name not in line_set]
+        add(
+            "compile options ({})".format(label),
+            not missing_options,
+            "{}/{} options".format(
+                len(expect_options) - len(missing_options), len(expect_options)
+            ),
+        )
+
+        needed = [
+            line
+            for line in run("readelf", "-d", path).stdout.splitlines()
+            if "NEEDED" in line
+        ]
+        add(
+            "libc NEEDED ({})".format(label),
+            any(libc_needed in line for line in needed),
+            libc_needed,
+        )
+
+        return sha256(path)
+
     official_sha = sha256(official)
     amalgamation_sha = sha256(amalgamation)
     add(
@@ -129,11 +224,6 @@ def main(argv):
         amalgamation_sha,
     )
 
-    lines = strings(so)
-    line_set = set(lines)
-    add("SQLite version", sqlite_version in line_set, sqlite_version)
-
-    our_source_id = next((line for line in lines if SOURCE_ID_RE.fullmatch(line)), None)
     official_source_id = next(
         (
             line
@@ -142,69 +232,43 @@ def main(argv):
         ),
         None,
     )
-    add(
-        "SQLITE_SOURCE_ID",
-        our_source_id is not None and our_source_id == official_source_id,
-        our_source_id or "<missing>",
+
+    glibc_sha = check_elf(
+        "glibc",
+        so,
+        env["EXPECTED_FLAGS"],
+        env["MAX_GLIBC"],
+        env.get("LIBC_NEEDED", "libc.so.6"),
     )
 
-    flags = ""
-    for line in run("readelf", "-h", so).stdout.splitlines():
-        if line.strip().startswith("Flags:"):
-            flags = line.split("Flags:", 1)[1].strip()
-            break
-    add(
-        "ELF flags",
-        env["EXPECTED_FLAGS"] in flags,
-        "{} (expected {})".format(flags or "<missing>", env["EXPECTED_FLAGS"]),
-    )
+    expected_assets = [("glibc", GLIBC_ASSET, glibc_sha)]
+    musl_sha = None
+    if musl_so:
+        if not os.path.isfile(musl_so):
+            add("musl .so present", False, musl_so)
+        else:
+            musl_sha = check_elf(
+                "musl",
+                musl_so,
+                musl_meta["expected_flags"],
+                musl_meta["max_glibc"],
+                musl_meta["libc_needed"],
+            )
+            expected_assets.append(("musl", MUSL_ASSET, musl_sha))
 
-    glibc_values = sorted(
-        set(re.findall(r"GLIBC_([0-9.]+)", run("objdump", "-T", so).stdout)),
-        key=version_tuple,
-    )
-    glibc_max = glibc_values[-1] if glibc_values else ""
-    add(
-        "GLIBC baseline",
-        not glibc_max or version_tuple(glibc_max) <= version_tuple(env["MAX_GLIBC"]),
-        "max {} <= {}".format(glibc_max or "<none>", env["MAX_GLIBC"]),
-    )
-
-    symbol_names = set()
-    for line in run("nm", "-D", "--defined-only", so).stdout.splitlines():
-        parts = line.split()
-        if parts:
-            symbol_names.add(parts[-1])
-
-    missing_symbols = [name for name in expect_symbols if name not in symbol_names]
-    add(
-        "required symbols",
-        not missing_symbols,
-        ", ".join(expect_symbols) or "<none>",
-    )
-
-    stub_count = sum(
-        1
-        for name in symbol_names
-        if re.fullmatch(r"sqlite3_(key|rekey)(_v2)?", name)
-    )
-    add("SQLCipher stubs", stub_count == 4, "{}/4 sqlite3_key/rekey symbols".format(stub_count))
-
-    missing_options = [name for name in expect_options if name not in line_set]
-    add(
-        "compile options",
-        not missing_options,
-        "{}/{} options".format(len(expect_options) - len(missing_options), len(expect_options)),
-    )
-
-    so_sha = sha256(so)
     nupkg_sha = sha256(nupkg)
 
     with zipfile.ZipFile(official) as official_zip, zipfile.ZipFile(nupkg) as repacked_zip:
         official_names = set(official_zip.namelist())
         repacked_names = set(repacked_zip.namelist())
 
-        add("LoongArch asset in package", NATIVE_ASSET in repacked_names, NATIVE_ASSET)
+        for label, asset, expected_sha in expected_assets:
+            add(
+                "LoongArch asset in package ({})".format(label),
+                asset in repacked_names,
+                asset,
+            )
+
         add(
             "upstream signature removed",
             ".signature.p7s" not in repacked_names,
@@ -232,49 +296,66 @@ def main(argv):
             details += "; missing: " + ", ".join(sorted(missing)[:3])
         add("other package files unchanged", not changed and not missing, details)
 
+        allowed_assets = {asset for _, asset, _ in expected_assets}
         unexpected = [
             name
             for name in repacked_names
             if not ignored(name)
             and name not in official_names
-            and name != NATIVE_ASSET
+            and name not in allowed_assets
         ]
         add(
             "no unexpected files",
             not unexpected,
-            "only the LoongArch asset was added"
+            "only the LoongArch asset(s) were added"
             if not unexpected
             else ", ".join(sorted(unexpected)[:3]),
         )
 
-        if NATIVE_ASSET in repacked_names:
-            add(
-                "packaged .so SHA256",
-                sha256_zip_entry(repacked_zip, NATIVE_ASSET) == so_sha,
-                so_sha,
-            )
+        for label, asset, expected_sha in expected_assets:
+            if asset in repacked_names:
+                add(
+                    "packaged .so SHA256 ({})".format(label),
+                    sha256_zip_entry(repacked_zip, asset) == expected_sha,
+                    expected_sha,
+                )
 
     add(
-        "restore selects LoongArch asset",
+        "restore selects LoongArch asset (glibc)",
         os.path.exists(os.path.join(work, "restore.ok")),
         "bundle_e_sqlite3 -> SQLite/{}".format(version),
     )
+    if musl_so:
+        add(
+            "restore selects LoongArch asset (musl)",
+            os.path.exists(os.path.join(work, "restore-musl.ok")),
+            "bundle_e_sqlite3 -> SQLite/{}".format(version),
+        )
 
     if abi == "abi2":
         add(
-            "qemu functional test",
+            "qemu functional test (glibc)",
             os.path.exists(os.path.join(work, "qemu.ok")),
             "version/step checks passed",
         )
+        if musl_so:
+            add(
+                "qemu functional test (musl)",
+                os.path.exists(os.path.join(work, "qemu-musl.ok")),
+                "version/step checks passed",
+            )
     else:
         na("qemu functional test", "N/A for ABI1 (old-world syscall ABI)")
 
-    info("LoongArch .so SHA256", so_sha)
+    info("glibc .so SHA256", glibc_sha)
+    if musl_sha:
+        info("musl .so SHA256", musl_sha)
     info("repacked nupkg SHA256", nupkg_sha)
 
     result = "PASS" if failures == 0 else "FAIL"
+    variant = " (glibc + musl)" if musl_so else " (glibc)"
     markdown = [
-        "### SQLite {} / {} — {}".format(version, abi, result),
+        "### SQLite {} / {}{} — {}".format(version, abi, variant, result),
         "",
         "| Check | Result | Detail |",
         "|---|---|---|",

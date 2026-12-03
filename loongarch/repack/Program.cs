@@ -9,11 +9,13 @@ using NuGet.Versioning;
 internal static class Program
 {
     private const string LoongArchRid = "linux-loongarch64";
+    private const string MuslLoongArchRid = "linux-musl-loongarch64";
 
     private sealed record LibLayout(
         string Id,
         string NativeFile,
         string LoongArchSo,
+        string MuslSo,
         string? TargetsPath);
 
     private static LibLayout GetLayout(string id, Dictionary<string, string> options)
@@ -45,6 +47,7 @@ internal static class Program
             id,
             nativeFile,
             $"runtimes/{LoongArchRid}/native/{nativeFile}",
+            $"runtimes/{MuslLoongArchRid}/native/{nativeFile}",
             skipTargets ? null : $"buildTransitive/net461/{id}.targets");
     }
 
@@ -139,6 +142,20 @@ internal static class Program
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         File.Copy(so, destination, overwrite: true);
 
+        string? muslSo = null;
+        if (options.TryGetValue("musl-so", out var muslPath) && !string.IsNullOrWhiteSpace(muslPath))
+        {
+            if (!File.Exists(muslPath))
+            {
+                throw new FileNotFoundException("musl LoongArch .so not found", muslPath);
+            }
+
+            muslSo = muslPath;
+            var muslDestination = Path.Combine(staging, layout.MuslSo.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(muslDestination)!);
+            File.Copy(muslPath, muslDestination, overwrite: true);
+        }
+
         if (layout.TargetsPath is not null)
         {
             var targets = Path.Combine(staging, layout.TargetsPath.Replace('/', Path.DirectorySeparatorChar));
@@ -184,6 +201,10 @@ internal static class Program
         Console.WriteLine($"packed {id} {version}");
         Console.WriteLine($"  official: {official}");
         Console.WriteLine($"  loongarch: {so}");
+        if (muslSo is not null)
+        {
+            Console.WriteLine($"  musl:      {muslSo}");
+        }
         Console.WriteLine($"  output: {output}");
         Console.WriteLine($"  sha256: {Sha256(output)}");
         return 0;
@@ -194,6 +215,7 @@ internal static class Program
         var official = Require(options, "official");
         var repacked = Require(options, "repacked");
         options.TryGetValue("so", out var so);
+        options.TryGetValue("musl-so", out var muslSo);
 
         string repackedId;
         string repackedVersion;
@@ -267,6 +289,11 @@ internal static class Program
                 continue;
             }
 
+            if (string.Equals(path, layout.MuslSo, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             throw new InvalidOperationException($"unexpected file in repacked package: {path}");
         }
 
@@ -284,6 +311,20 @@ internal static class Program
             }
         }
 
+        if (!string.IsNullOrEmpty(muslSo))
+        {
+            if (!repackedEntries.ContainsKey(layout.MuslSo))
+            {
+                throw new InvalidOperationException($"repacked package is missing {layout.MuslSo}");
+            }
+
+            var expected = Sha256(muslSo);
+            if (!string.Equals(expected, repackedEntries[layout.MuslSo], StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("musl LoongArch .so in the package does not match the input file");
+            }
+        }
+
         if (layout.TargetsPath is not null
             && !TargetsContainsLoongArch(repacked, layout.TargetsPath))
         {
@@ -293,6 +334,10 @@ internal static class Program
         Console.WriteLine($"verified {repackedId} {repackedVersion}");
         Console.WriteLine($"  files compared: {officialEntries.Count} official, {repackedEntries.Count} repacked");
         Console.WriteLine($"  loongarch: {repackedEntries[layout.LoongArchSo]}");
+        if (repackedEntries.TryGetValue(layout.MuslSo, out var muslHash))
+        {
+            Console.WriteLine($"  musl:      {muslHash}");
+        }
         return 0;
     }
 
@@ -458,8 +503,8 @@ internal static class Program
     {
         Console.Error.WriteLine("""
             usage:
-              repack pack   --official <nupkg> --so <lib.so> --out <dir> [--native-file <name>] [--skip-targets] [--work <dir>]
-              repack verify --official <nupkg> --repacked <nupkg> [--so <lib.so>] [--native-file <name>] [--skip-targets]
+              repack pack   --official <nupkg> --so <lib.so> --out <dir> [--musl-so <lib.so>] [--native-file <name>] [--skip-targets] [--work <dir>]
+              repack verify --official <nupkg> --repacked <nupkg> [--so <lib.so>] [--musl-so <lib.so>] [--native-file <name>] [--skip-targets]
             """);
     }
 }

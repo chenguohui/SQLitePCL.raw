@@ -20,6 +20,12 @@ command -v qemu-loongarch64-static >/dev/null 2>&1 \
     || { echo "ERROR: qemu-loongarch64-static not found" >&2; exit 1; }
 
 ROOTFS_DIR="${ROOTFS_DIR:-/crossrootfs/loongarch64}"
+TARGET_TRIPLE="${TARGET_TRIPLE:-loongarch64-linux-gnu}"
+if [ "$TARGET_TRIPLE" = "loongarch64-linux-musl" ]; then
+    TEST_LIBS=(-lm)
+else
+    TEST_LIBS=(-lm -ldl -lpthread)
+fi
 
 cat > /tmp/qemu-sqlite-test.c <<'EOF'
 #include <stdio.h>
@@ -65,10 +71,10 @@ int main(void)
 }
 EOF
 
-clang --target=loongarch64-linux-gnu --sysroot="$ROOTFS_DIR" -O \
+clang --target="$TARGET_TRIPLE" --sysroot="$ROOTFS_DIR" -O \
     /tmp/qemu-sqlite-test.c -o /tmp/qemu-sqlite-test \
     -fuse-ld=lld -L"$WORK" -le_sqlite3 -Wl,-rpath,"$WORK" \
-    -lm -ldl -lpthread
+    "${TEST_LIBS[@]}"
 
 output="$(qemu-loongarch64-static -L "$ROOTFS_DIR" /tmp/qemu-sqlite-test)"
 printf '%s\n' "$output"

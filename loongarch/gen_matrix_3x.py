@@ -65,6 +65,7 @@ def main() -> int:
                 {
                     "version": version["version"],
                     "abi": abi,
+                    "musl": abi == "abi2" and "musl" in data,
                     "package_id": data["package_id"],
                     "native_file": version.get("native_file", "libe_sqlite3.so"),
                     "skip_targets": bool(
