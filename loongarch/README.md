@@ -84,6 +84,44 @@ packages already on the feed are skipped.
 
 ### Adding a new version
 
+The helper script generates the entry automatically:
+
+```bash
+# dry run: download the official package and print the JSON entry
+./loongarch/add_version.py 2.1.15
+
+# append the generated entry to versions.json
+./loongarch/add_version.py 2.1.15 --apply
+
+# quick draft without downloading the sqlite.org zip
+./loongarch/add_version.py 2.1.15 --skip-amalgamation
+```
+
+The script:
+
+- downloads `SQLitePCLRaw.lib.e_sqlite3` for the requested version and
+  computes its SHA256;
+- reads the SQLite version and source id from the official linux-x64 `.so`;
+- derives the sqlite.org amalgamation URL from the SQLite version and the
+  source-id date, downloads it, and computes its SHA256;
+- checks the nuget.org flat-container index for each managed package and
+  includes only the packages that exist for that version;
+- detects whether `lib.e_sqlcipher` / `lib.e_sqlite3mc` are published for the
+  version (2.1.12+ normally are not) and fills `native_nupkgs` plus the known
+  cb pins when applicable;
+- fills `tag` / `commit` only when the upstream `v<version>` tag exists.
+
+Use `--work <dir>` to keep the downloaded nupkg/zip files. With
+`--skip-amalgamation`, `amalgamation_sha256` is left empty and must be filled
+before running the workflow; `fetch-verify.sh` refuses to continue with an
+empty hash. If the upstream tag is missing, `tag`/`commit` are left empty and
+the workflow skips the tag check; create a tag manually if you want that
+provenance check.
+
+Review the generated entry (and `git diff`) before committing.
+
+### Adding a new version
+
 To add a future release (for example 2.1.15), add one entry to
 `versions.json`:
 
