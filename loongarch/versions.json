@@ -30,7 +30,47 @@
       "amalgamation_url": "https://www.sqlite.org/2024/sqlite-amalgamation-3460000.zip",
       "amalgamation_sha256": "712a7d09d2a22652fb06a49af516e051979a3984adb067da86760e60ed51a7f5",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.9",
-      "official_nupkg_sha256": "4f65e81cdf3347973336dd7f7c3fe9c8abdbf8a1350c6dc99bdf5e819775feaf"
+      "official_nupkg_sha256": "4f65e81cdf3347973336dd7f7c3fe9c8abdbf8a1350c6dc99bdf5e819775feaf",
+      "cb_sqlite3mc_commit": "66b9225fdcf00dc40fe48ccf9c0a0331432af962",
+      "cb_sqlcipher_commit": "b518962788d090e4daa00341f2141b0e607c577f",
+      "cb_scripts_commit": "cd2922b8867e4360f0976601414bd24a3ad613d8",
+      "libtomcrypt_commit": "5a3a12c9b343e219a0a1cbc3c47e997e5a39ffa6",
+      "native_libs": [
+        "e_sqlite3",
+        "e_sqlcipher",
+        "e_sqlite3mc"
+      ],
+      "native_nupkgs": {
+        "e_sqlcipher": {
+          "url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlcipher/2.1.9",
+          "sha256": "1870657b51467585a915fa838f21c87f4e5befa1b4e67836be11471f6c0af5c9"
+        },
+        "e_sqlite3mc": {
+          "url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3mc/2.1.9",
+          "sha256": "1976f73258277d6580614fb16232daccd93c485c309a3f705227004c972fb355"
+        }
+      },
+      "managed_packages": [
+        "SQLitePCLRaw.core",
+        "SQLitePCLRaw.ugly",
+        "SQLitePCLRaw.provider.dynamic_cdecl",
+        "SQLitePCLRaw.provider.dynamic_stdcall",
+        "SQLitePCLRaw.provider.internal",
+        "SQLitePCLRaw.provider.winsqlite3",
+        "SQLitePCLRaw.provider.e_sqlite3",
+        "SQLitePCLRaw.provider.e_sqlcipher",
+        "SQLitePCLRaw.provider.e_sqlite3mc",
+        "SQLitePCLRaw.provider.sqlite3",
+        "SQLitePCLRaw.provider.sqlcipher",
+        "SQLitePCLRaw.provider.sqlite3mc",
+        "SQLitePCLRaw.bundle_green",
+        "SQLitePCLRaw.bundle_e_sqlite3",
+        "SQLitePCLRaw.bundle_e_sqlcipher",
+        "SQLitePCLRaw.bundle_e_sqlite3mc",
+        "SQLitePCLRaw.bundle_zetetic",
+        "SQLitePCLRaw.bundle_winsqlite3",
+        "SQLitePCLRaw.bundle_sqlite3"
+      ]
     },
     {
       "version": "2.1.10",
@@ -41,7 +81,47 @@
       "amalgamation_url": "https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip",
       "amalgamation_sha256": "77823cb110929c2bcb0f5d48e4833b5c59a8a6e40cdea3936b99e199dbbe5784",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.10",
-      "official_nupkg_sha256": "9b6bf64505a897ed4c34666cc7e1b637ef93f4136d4062cb1d752373091d0a77"
+      "official_nupkg_sha256": "9b6bf64505a897ed4c34666cc7e1b637ef93f4136d4062cb1d752373091d0a77",
+      "cb_sqlite3mc_commit": "b3ad80b7354a12633f3148339b0f0df305c70d52",
+      "cb_sqlcipher_commit": "b518962788d090e4daa00341f2141b0e607c577f",
+      "cb_scripts_commit": "cd2922b8867e4360f0976601414bd24a3ad613d8",
+      "libtomcrypt_commit": "5a3a12c9b343e219a0a1cbc3c47e997e5a39ffa6",
+      "native_libs": [
+        "e_sqlite3",
+        "e_sqlcipher",
+        "e_sqlite3mc"
+      ],
+      "native_nupkgs": {
+        "e_sqlcipher": {
+          "url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlcipher/2.1.10",
+          "sha256": "0430c782e5ac6a06176b76b9c4f24ab3eaf52c6355f738dec5854f0c5cb0bb8e"
+        },
+        "e_sqlite3mc": {
+          "url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3mc/2.1.10",
+          "sha256": "b88c9f63d102efe462b181371317e75588fc0231be957ad66453c59b82d771f5"
+        }
+      },
+      "managed_packages": [
+        "SQLitePCLRaw.core",
+        "SQLitePCLRaw.ugly",
+        "SQLitePCLRaw.provider.dynamic_cdecl",
+        "SQLitePCLRaw.provider.dynamic_stdcall",
+        "SQLitePCLRaw.provider.internal",
+        "SQLitePCLRaw.provider.winsqlite3",
+        "SQLitePCLRaw.provider.e_sqlite3",
+        "SQLitePCLRaw.provider.e_sqlcipher",
+        "SQLitePCLRaw.provider.e_sqlite3mc",
+        "SQLitePCLRaw.provider.sqlite3",
+        "SQLitePCLRaw.provider.sqlcipher",
+        "SQLitePCLRaw.provider.sqlite3mc",
+        "SQLitePCLRaw.bundle_green",
+        "SQLitePCLRaw.bundle_e_sqlite3",
+        "SQLitePCLRaw.bundle_e_sqlcipher",
+        "SQLitePCLRaw.bundle_e_sqlite3mc",
+        "SQLitePCLRaw.bundle_zetetic",
+        "SQLitePCLRaw.bundle_winsqlite3",
+        "SQLitePCLRaw.bundle_sqlite3"
+      ]
     },
     {
       "version": "2.1.11",
@@ -52,7 +132,47 @@
       "amalgamation_url": "https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip",
       "amalgamation_sha256": "6cebd1d8403fc58c30e93939b246f3e6e58d0765a5cd50546f16c00fd805d2c3",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.11",
-      "official_nupkg_sha256": "6667df6c73609cb51db0f6e29229440228715e5d4c79d2014355f3b7ddb6e81c"
+      "official_nupkg_sha256": "6667df6c73609cb51db0f6e29229440228715e5d4c79d2014355f3b7ddb6e81c",
+      "cb_sqlite3mc_commit": "b0f90da0f67a530dd89f9df90b4034b1693acdfb",
+      "cb_sqlcipher_commit": "b518962788d090e4daa00341f2141b0e607c577f",
+      "cb_scripts_commit": "cd2922b8867e4360f0976601414bd24a3ad613d8",
+      "libtomcrypt_commit": "5a3a12c9b343e219a0a1cbc3c47e997e5a39ffa6",
+      "native_libs": [
+        "e_sqlite3",
+        "e_sqlcipher",
+        "e_sqlite3mc"
+      ],
+      "native_nupkgs": {
+        "e_sqlcipher": {
+          "url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlcipher/2.1.11",
+          "sha256": "461ef5dd142784b44b22662f853dd5de7a2d28e9c98e0165f26733d81a355696"
+        },
+        "e_sqlite3mc": {
+          "url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3mc/2.1.11",
+          "sha256": "2894c6d7b07c561be9b1595bde1cae408da1a6448c2c4e3ca1ce3e20d412da27"
+        }
+      },
+      "managed_packages": [
+        "SQLitePCLRaw.core",
+        "SQLitePCLRaw.ugly",
+        "SQLitePCLRaw.provider.dynamic_cdecl",
+        "SQLitePCLRaw.provider.dynamic_stdcall",
+        "SQLitePCLRaw.provider.internal",
+        "SQLitePCLRaw.provider.winsqlite3",
+        "SQLitePCLRaw.provider.e_sqlite3",
+        "SQLitePCLRaw.provider.e_sqlcipher",
+        "SQLitePCLRaw.provider.e_sqlite3mc",
+        "SQLitePCLRaw.provider.sqlite3",
+        "SQLitePCLRaw.provider.sqlcipher",
+        "SQLitePCLRaw.provider.sqlite3mc",
+        "SQLitePCLRaw.bundle_green",
+        "SQLitePCLRaw.bundle_e_sqlite3",
+        "SQLitePCLRaw.bundle_e_sqlcipher",
+        "SQLitePCLRaw.bundle_e_sqlite3mc",
+        "SQLitePCLRaw.bundle_zetetic",
+        "SQLitePCLRaw.bundle_winsqlite3",
+        "SQLitePCLRaw.bundle_sqlite3"
+      ]
     },
     {
       "version": "2.1.12",
@@ -63,7 +183,19 @@
       "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip",
       "amalgamation_sha256": "646421e12aac110282ef8cc68f1a62d4bb15fc7b8f09da0b53e29ee690500431",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.12",
-      "official_nupkg_sha256": "4a22c02ffcf489792903cf263def9fce27739716883f965f0b5eeff1637430ac"
+      "official_nupkg_sha256": "4a22c02ffcf489792903cf263def9fce27739716883f965f0b5eeff1637430ac",
+      "native_libs": [
+        "e_sqlite3"
+      ],
+      "managed_packages": [
+        "SQLitePCLRaw.core",
+        "SQLitePCLRaw.provider.dynamic_cdecl",
+        "SQLitePCLRaw.provider.dynamic_stdcall",
+        "SQLitePCLRaw.provider.internal",
+        "SQLitePCLRaw.provider.e_sqlite3",
+        "SQLitePCLRaw.provider.sqlite3",
+        "SQLitePCLRaw.bundle_e_sqlite3"
+      ]
     },
     {
       "version": "2.1.13",
@@ -74,7 +206,19 @@
       "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip",
       "amalgamation_sha256": "646421e12aac110282ef8cc68f1a62d4bb15fc7b8f09da0b53e29ee690500431",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.13",
-      "official_nupkg_sha256": "d07d13b4779123cfa56b3348b504d57a2ab6fc10c764fb6e2c9d787987e39201"
+      "official_nupkg_sha256": "d07d13b4779123cfa56b3348b504d57a2ab6fc10c764fb6e2c9d787987e39201",
+      "native_libs": [
+        "e_sqlite3"
+      ],
+      "managed_packages": [
+        "SQLitePCLRaw.core",
+        "SQLitePCLRaw.provider.dynamic_cdecl",
+        "SQLitePCLRaw.provider.dynamic_stdcall",
+        "SQLitePCLRaw.provider.internal",
+        "SQLitePCLRaw.provider.e_sqlite3",
+        "SQLitePCLRaw.provider.sqlite3",
+        "SQLitePCLRaw.bundle_e_sqlite3"
+      ]
     },
     {
       "version": "2.1.14",
@@ -85,7 +229,20 @@
       "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3540000.zip",
       "amalgamation_sha256": "68e913b0fe8ec6b4e5f391c594a28872884e80d6cd042a1e50c957be46b5aa4d",
       "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.14",
-      "official_nupkg_sha256": "b7e9e18df72c812df2c4769b6ab685de0447f8080f39c5a28ab11145d79a36f0"
+      "official_nupkg_sha256": "b7e9e18df72c812df2c4769b6ab685de0447f8080f39c5a28ab11145d79a36f0",
+      "native_libs": [
+        "e_sqlite3"
+      ],
+      "managed_packages": [
+        "SQLitePCLRaw.ugly",
+        "SQLitePCLRaw.core",
+        "SQLitePCLRaw.provider.dynamic_cdecl",
+        "SQLitePCLRaw.provider.dynamic_stdcall",
+        "SQLitePCLRaw.provider.internal",
+        "SQLitePCLRaw.provider.e_sqlite3",
+        "SQLitePCLRaw.provider.sqlite3",
+        "SQLitePCLRaw.bundle_e_sqlite3"
+      ]
     }
   ]
 }
