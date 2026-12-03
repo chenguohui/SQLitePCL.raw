@@ -46,6 +46,12 @@ clang --target=loongarch64-linux-gnu --sysroot="$ROOTFS_DIR" \
 | 2.1.13 | 3.53.3 | |
 | 2.1.14 | 3.54.0 | |
 
+> Note: lnuget does not support replacing a published version. Its `DELETE`
+> endpoint only unlists the package; the version stays occupied and a
+> same-version `PUT` still returns 409. The existing 2.1.11 ABI2 package is
+> therefore kept as-is. Replacing it requires a hard delete by the feed
+> administrator.
+
 `versions.json` is the single source of truth. `amalgamation_sha256` must be
 pinned before publishing; `fetch-verify.sh` refuses to continue when a required
 hash is empty.
