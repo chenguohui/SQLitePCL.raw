@@ -61,11 +61,14 @@ EOF
 export NUGET_PACKAGES="$DIR/packages"
 rm -rf "$NUGET_PACKAGES"
 
-echo "dotnet SDK for restore: $(dotnet --version)"
-dotnet restore "$DIR/app/app.csproj" \
-    -r linux-loongarch64 \
-    --configfile "$DIR/nuget.config" \
-    --no-cache
+(
+    cd "$DIR/app"
+    echo "dotnet SDK for restore: $(dotnet --version)"
+    dotnet restore app.csproj \
+        -r linux-loongarch64 \
+        --configfile "$DIR/nuget.config" \
+        --no-cache
+)
 
 python3 - "$DIR/app/obj/project.assets.json" "$VERSION" <<'PY'
 import json
