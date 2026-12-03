@@ -1,0 +1,97 @@
+{
+  "package_id": "SQLitePCLRaw.lib.e_sqlite3",
+  "abis": {
+    "abi1": {
+      "description": "LoongArch old world ABI 1.0 (Loongnix 8 / glibc 2.28)",
+      "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns8",
+      "expected_flags": "0x3",
+      "max_glibc": "2.28",
+      "feed_name": "loongnix",
+      "feed_url": "https://nuget.loongnix.cn/v3/index.json",
+      "api_key_secret": "LOONGSON_API_KEY_NUGET"
+    },
+    "abi2": {
+      "description": "LoongArch new world ABI 2.0 (Loongnix 23 / glibc 2.38)",
+      "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns23",
+      "expected_flags": "0x43",
+      "max_glibc": "2.38",
+      "feed_name": "lnuget",
+      "feed_url": "https://lnuget.loongnix.cn/v3/index.json",
+      "api_key_secret": "LOONGSON_API_KEY_LNUGET"
+    }
+  },
+  "versions": [
+    {
+      "version": "2.1.9",
+      "sqlite": "3.46.0",
+      "so_key": "3.46.0",
+      "tag": "v2.1.9",
+      "commit": "d53856d3d5893b3ea78ceb26f05fd10d88ff3f60",
+      "amalgamation_url": "https://www.sqlite.org/2024/sqlite-amalgamation-3460000.zip",
+      "amalgamation_sha256": "",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.9",
+      "official_nupkg_sha256": "4f65e81cdf3347973336dd7f7c3fe9c8abdbf8a1350c6dc99bdf5e819775feaf",
+      "publish_abi2": true
+    },
+    {
+      "version": "2.1.10",
+      "sqlite": "3.46.1",
+      "so_key": "3.46.1",
+      "tag": "v2.1.10",
+      "commit": "b8bd75b85ce85e5ce02091c5f310e3ab4f99cca6",
+      "amalgamation_url": "https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip",
+      "amalgamation_sha256": "",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.10",
+      "official_nupkg_sha256": "9b6bf64505a897ed4c34666cc7e1b637ef93f4136d4062cb1d752373091d0a77",
+      "publish_abi2": true
+    },
+    {
+      "version": "2.1.11",
+      "sqlite": "3.49.1",
+      "so_key": "3.49.1",
+      "tag": "v2.1.11",
+      "commit": "fe99a5c9ea3bdb07c431b3945eed5c3e4f548e1a",
+      "amalgamation_url": "https://www.sqlite.org/2025/sqlite-amalgamation-3490100.zip",
+      "amalgamation_sha256": "",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.11",
+      "official_nupkg_sha256": "6667df6c73609cb51db0f6e29229440228715e5d4c79d2014355f3b7ddb6e81c",
+      "publish_abi2": false
+    },
+    {
+      "version": "2.1.12",
+      "sqlite": "3.53.3",
+      "so_key": "3.53.3",
+      "tag": "v2.1.12",
+      "commit": "ca835d21508bff43121c65081035840ac5006c4c",
+      "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip",
+      "amalgamation_sha256": "",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.12",
+      "official_nupkg_sha256": "4a22c02ffcf489792903cf263def9fce27739716883f965f0b5eeff1637430ac",
+      "publish_abi2": true
+    },
+    {
+      "version": "2.1.13",
+      "sqlite": "3.53.3",
+      "so_key": "3.53.3",
+      "tag": "v2.1.13",
+      "commit": "0873d14f6dcb3a8537444679468499ab9f5a782a",
+      "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip",
+      "amalgamation_sha256": "",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.13",
+      "official_nupkg_sha256": "d07d13b4779123cfa56b3348b504d57a2ab6fc10c764fb6e2c9d787987e39201",
+      "publish_abi2": true
+    },
+    {
+      "version": "2.1.14",
+      "sqlite": "3.54.0",
+      "so_key": "3.54.0",
+      "tag": "v2.1.14",
+      "commit": "a89750630f7f00038489eb41952c6edd9d189f60",
+      "amalgamation_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3540000.zip",
+      "amalgamation_sha256": "68e913b0fe8ec6b4e5f391c594a28872884e80d6cd042a1e50c957be46b5aa4d",
+      "official_nupkg_url": "https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3/2.1.14",
+      "official_nupkg_sha256": "b7e9e18df72c812df2c4769b6ab685de0447f8080f39c5a28ab11145d79a36f0",
+      "publish_abi2": true
+    }
+  ]
+}

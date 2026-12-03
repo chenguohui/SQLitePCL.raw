@@ -1,0 +1,124 @@
+# LoongArch builds for SQLitePCLRaw.lib.e_sqlite3 (2.1.x)
+
+This directory contains the tooling used to republish the official
+`SQLitePCLRaw.lib.e_sqlite3` NuGet packages with a LoongArch64 native library
+added.
+
+The approach intentionally mirrors the packages that already exist on the
+Loongnix feeds:
+
+1. download the signed official package from nuget.org and verify its SHA256;
+2. cross-compile `libe_sqlite3.so` for one LoongArch ABI on an x86_64 runner;
+3. add `runtimes/linux-loongarch64/native/libe_sqlite3.so`;
+4. append a LoongArch `<Content>` item to the `net461` targets;
+5. repack with the same id/version, regenerating the NuGet OPC metadata and
+   dropping the now-invalid upstream signature;
+6. verify that every other file in the package is byte-identical to upstream;
+7. publish to the ABI-specific private feed.
+
+Nothing in the original 2.1.x build scripts (`build/`, `gen_lib_nuspecs/`,
+`version_stamp/`) is modified.
+
+## ABI and feed mapping
+
+| ABI | Description | Image | Feed | Secret |
+|---|---|---|---|---|
+| `abi1` | old world ABI 1.0, Loongnix 8, glibc 2.28 | `...cross-loongarch64-lns8` | `https://nuget.loongnix.cn/v3/index.json` | `LOONGSON_API_KEY_NUGET` |
+| `abi2` | new world ABI 2.0, Loongnix 23, glibc 2.38 | `...cross-loongarch64-lns23` | `https://lnuget.loongnix.cn/v3/index.json` | `LOONGSON_API_KEY_LNUGET` |
+
+The images provide an x86_64 `clang`/`ld.lld` plus a LoongArch sysroot in
+`/crossrootfs/loongarch64` (`ROOTFS_DIR`). They do not run a LoongArch GCC on
+the host; the compilation command is:
+
+```sh
+clang --target=loongarch64-linux-gnu --sysroot="$ROOTFS_DIR" \
+  -shared -fPIC -O -fuse-ld=lld ...
+```
+
+## Version matrix
+
+| Package | SQLite | Notes |
+|---|---|---|
+| 2.1.9 | 3.46.0 | no net9.0 targets in the upstream package |
+| 2.1.10 | 3.46.1 | |
+| 2.1.11 | 3.49.1 | ABI2 already exists on lnuget; built for artifact comparison but not pushed |
+| 2.1.12 | 3.53.3 | same native binaries as 2.1.13 |
+| 2.1.13 | 3.53.3 | |
+| 2.1.14 | 3.54.0 | |
+
+`versions.json` is the single source of truth. `amalgamation_sha256` must be
+pinned before publishing; `fetch-verify.sh` refuses to continue when a required
+hash is empty.
+
+## Workflow
+
+`.github/workflows/loongarch.yml` is manual (`workflow_dispatch`). Inputs:
+
+- `versions`: comma-separated versions; empty means all.
+- `abi`: `both`, `abi1`, or `abi2`.
+- `publish`: whether to push to the feeds (first run is allowed to publish).
+
+The matrix is one job per `(version, abi)`:
+
+1. download and verify the official nupkg and the SQLite amalgamation;
+2. pull the image and cross-compile the `.so`;
+3. assert ELF flags, glibc baseline, SQLite version/source id, stubs, `NEEDED`;
+4. repack and verify the package;
+5. restore a sample project with `-r linux-loongarch64` and check asset
+   selection;
+6. (ABI2) run a qemu functional smoke test;
+7. upload the nupkg and a provenance JSON.
+
+The `publish` job downloads the artifacts and pushes each ABI to its feed.
+`2.1.11` on `abi2` is deliberately skipped even though it is built.
+
+## Local validation
+
+The same scripts run outside GitHub Actions. Example:
+
+```sh
+./loongarch/fetch-verify.sh 2.1.14 abi1 /tmp/work
+docker pull ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns8
+docker run --rm -v "$PWD:/work" -w /work \
+  ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns8 \
+  loongarch/build-so.sh 2.1.14 abi1 /tmp/work
+dotnet run --project loongarch/repack -- pack --official /tmp/work/official.nupkg \
+  --so /tmp/work/libe_sqlite3.so --out /tmp/work/out
+dotnet run --project loongarch/repack -- verify --official /tmp/work/official.nupkg \
+  --repacked /tmp/work/out/SQLitePCLRaw.lib.e_sqlite3.2.1.14.nupkg \
+  --so /tmp/work/libe_sqlite3.so
+```
+
+## Consumer configuration
+
+Because the repacked package keeps the upstream id and version, NuGet's
+"lowest applicable version" rule may still select the official nuget.org
+package when both feeds are configured. Consumers that need LoongArch must use
+package source mapping, for example:
+
+```xml
+<packageSourceMapping>
+  <packageSource key="loongnix">
+    <package pattern="SQLitePCLRaw.lib.e_sqlite3" />
+  </packageSource>
+  <packageSource key="nuget.org">
+    <package pattern="*" />
+  </packageSource>
+</packageSourceMapping>
+```
+
+or configure only the private feed for that package id.
+
+## Validation limits
+
+- ABI2 (`0x43`, new world) can be executed under `qemu-loongarch64` 8.x.
+- ABI1 (`0x3`, old world) cannot run under qemu 8.x because the old world uses
+  a different syscall ABI. CI performs structural checks (ELF flags, glibc
+  symbols, source id); a final functional smoke test needs a real Loongnix 8
+  machine or a qemu build with old-world syscall support.
+
+## Provenance
+
+Each build writes a JSON manifest with the official nupkg SHA256, SQLite
+source id, amalgamation SHA256, image reference, tag/commit, ABI, `.so` SHA256
+and output nupkg SHA256. Keep these manifests with the release records.
