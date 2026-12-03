@@ -187,7 +187,7 @@ cd ..
 
 EOF
 
-cp "$ROOT/cb-2.1.11.patch" "$WORK/cb/cb-loongarch.patch"
+cp "$ROOT/loongarch/patches/cb-loongarch64.patch" "$WORK/cb/cb-loongarch.patch"
 (
     cd "$WORK/cb"
     patch -p1 --forward < cb-loongarch.patch

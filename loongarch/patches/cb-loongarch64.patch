@@ -1,0 +1,76 @@
+diff --git a/bld/cb.cs b/bld/cb.cs
+index eb496e3..ae31cb0 100644
+--- a/bld/cb.cs
++++ b/bld/cb.cs
+@@ -23,6 +23,7 @@ public static class CB
+         arm,
+     	arm64,
+         mips64,
++        loongarch64,
+     }
+ 
+     enum Flavor
+@@ -110,6 +111,8 @@ public static class CB
+                         return "x64_arm64";
+                     case Machine.mips64:
+                         return "x64_mips64";
++                    case Machine.loongarch64:
++                        return "x64_loongarch64";
+                     default:
+                         throw new NotImplementedException();
+                 }
+@@ -161,6 +164,10 @@ public static class CB
+ 					compiler = "mips64el-linux-gnuabi64-gcc";
+ 					break;
+ 
++				case "loongarch64":
++					compiler = "loongarch64-linux-gnu-gcc";
++					break;
++
+ 				case "s390x":
+ 					compiler = "s390x-linux-gnu-gcc";
+ 					break;
+@@ -1406,6 +1413,7 @@ public static class CB
+ 				new linux_target("s390x"),
+ 				new linux_target("ppc64le"),
+ 				new linux_target("riscv64"),
++				new linux_target("loongarch64"),
+ 			};
+ 
+ 			write_linux_multi(
+@@ -1691,6 +1699,7 @@ public static class CB
+ 				new linux_target("s390x"),
+ 				new linux_target("ppc64le"),
+ 				new linux_target("riscv64"),
++				new linux_target("loongarch64"),
+ 			};
+ 
+ 			write_linux_multi(
+@@ -2448,6 +2457,7 @@ public static class CB
+ 				new linux_target("armhf"),
+ 				new linux_target("armsf"),
+ 				new linux_target("mips64"),
++				new linux_target("loongarch64"),
+ 			};
+ 
+ 			write_linux_multi(
+@@ -2842,6 +2852,7 @@ public static class CB
+ 				new linux_target("s390x"),
+ 				new linux_target("ppc64le"),
+ 				new linux_target("riscv64"),
++				new linux_target("loongarch64"),
+ 			};
+ 
+ 			write_linux_multi(
+diff --git a/bld/setup_linux.sh b/bld/setup_linux.sh
+index 1369cd0..dccda58 100755
+--- a/bld/setup_linux.sh
++++ b/bld/setup_linux.sh
+@@ -13,6 +13,7 @@ sudo apt-get install gcc-mips64el-linux-gnuabi64
+ sudo apt-get install gcc-s390x-linux-gnu
+ sudo apt-get install gcc-powerpc64le-linux-gnu
+ sudo apt-get install gcc-riscv64-linux-gnu
++sudo apt-get install gcc-loongarch64-linux-gnu
+ 
+ mkdir crosscompilers
+ cd crosscompilers
