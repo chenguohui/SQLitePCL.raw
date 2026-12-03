@@ -22,11 +22,6 @@ on:
         required: false
         default: true
         type: boolean
-      rebuild_existing:
-        description: "Also build 2.1.11 ABI2 (never pushed)"
-        required: false
-        default: true
-        type: boolean
 
 permissions:
   contents: read
@@ -53,7 +48,6 @@ jobs:
         env:
           INPUT_VERSIONS: ${{ inputs.versions }}
           INPUT_ABI: ${{ inputs.abi }}
-          INPUT_REBUILD_EXISTING: ${{ inputs.rebuild_existing }}
         run: |
           set -euo pipefail
           matrix="$(python3 loongarch/gen_matrix.py)"
@@ -178,6 +172,7 @@ jobs:
           VERSION: ${{ matrix.version }}
           ABI: ${{ matrix.abi }}
           PUBLISH: ${{ matrix.publish }}
+          OVERWRITE: ${{ matrix.overwrite }}
         run: |
           set -euo pipefail
           nupkg="$(find "$WORK/out" -name '*.nupkg' -print -quit)"
@@ -229,6 +224,7 @@ jobs:
               "so_sha256": sha256(os.path.join(work, "libe_sqlite3.so")),
               "nupkg_sha256": sha256(nupkg),
               "publish": os.environ.get("PUBLISH", "").lower() == "true",
+              "overwrite": os.environ.get("OVERWRITE", "").lower() == "true",
               "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
               "workflow_sha": os.environ.get("GITHUB_SHA"),
@@ -313,6 +309,7 @@ jobs:
           fi
 
           found=0
+          push_failed=0
           for dir in artifacts/nupkg-${ABI}-*; do
             [ -d "$dir" ] || continue
             provenance="$dir/provenance.json"
@@ -322,6 +319,7 @@ jobs:
             }
 
             publish="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["publish"]).lower())' "$provenance")"
+            overwrite="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["overwrite"]).lower())' "$provenance")"
             version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$provenance")"
 
             if [ "$publish" != "true" ]; then
@@ -331,12 +329,23 @@ jobs:
 
             for nupkg in "$dir"/*.nupkg; do
               found=1
-              echo "pushing $(basename "$nupkg") to $feed_name"
-              dotnet nuget push "$nupkg" \
-                --source "$feed_name" \
-                --api-key "$api_key" \
-                --skip-duplicate \
+              push_args=(
+                --source "$feed_name"
+                --api-key "$api_key"
                 --configfile loongarch/nuget.publish.config
+              )
+              if [ "$overwrite" != "true" ]; then
+                push_args+=(--skip-duplicate)
+              else
+                echo "overwrite requested for $version / $ABI"
+              fi
+
+              echo "pushing $(basename "$nupkg") to $feed_name"
+              if ! dotnet nuget push "$nupkg" "${push_args[@]}"; then
+                echo "ERROR: push failed for $(basename "$nupkg")" >&2
+                push_failed=1
+                continue
+              fi
 
               url="$feed_base/v3/package/sqlitepclraw.lib.e_sqlite3/$version/sqlitepclraw.lib.e_sqlite3.$version.nupkg"
               for attempt in 1 2 3 4 5; do
@@ -355,5 +364,10 @@ jobs:
 
           if [ "$found" -eq 0 ]; then
             echo "ERROR: no packages were pushed for $ABI" >&2
+            exit 1
+          fi
+
+          if [ "$push_failed" -ne 0 ]; then
+            echo "ERROR: one or more packages failed to push for $ABI" >&2
             exit 1
           fi

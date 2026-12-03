@@ -13,12 +13,15 @@ def main() -> int:
     selected_versions = {
         v.strip() for v in os.environ.get("INPUT_VERSIONS", "").split(",") if v.strip()
     }
+
+    known_versions = {v["version"] for v in data["versions"]}
+    missing_versions = sorted(selected_versions - known_versions)
+    if missing_versions:
+        raise SystemExit(
+            "versions are not present in versions.json: " + ", ".join(missing_versions)
+        )
+
     selected_abi = os.environ.get("INPUT_ABI", "both").strip().lower()
-    rebuild_existing = os.environ.get("INPUT_REBUILD_EXISTING", "true").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-    }
 
     if selected_abi not in {"both", "abi1", "abi2"}:
         raise SystemExit(f"invalid abi input: {selected_abi}")
@@ -31,20 +34,16 @@ def main() -> int:
             continue
 
         for abi in abis:
-            # The ABI2 2.1.11 package already exists on lnuget. Build it for
-            # artifact comparison, but never publish it.
-            if abi == "abi2" and version["version"] == "2.1.11" and not rebuild_existing:
-                continue
-
-            publish = True
-            if abi == "abi2" and not version.get("publish_abi2", True):
-                publish = False
+            # 2.1.11 ABI2 already exists on lnuget. Rebuild it and push it
+            # without --skip-duplicate so the feed replaces the older package.
+            overwrite = abi == "abi2" and version.get("overwrite_abi2", False)
 
             include.append(
                 {
                     "version": version["version"],
                     "abi": abi,
-                    "publish": publish,
+                    "publish": True,
+                    "overwrite": overwrite,
                     "sqlite": version["sqlite"],
                     "so_key": version.get("so_key", version["sqlite"]),
                     "tag": version.get("tag", ""),
