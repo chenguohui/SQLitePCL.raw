@@ -485,6 +485,7 @@ jobs:
 
             for nupkg in "$dir"/*.nupkg; do
               found=1
+              overwrite=false
               lower_id="$(printf '%s' "$package_id" | tr '[:upper:]' '[:lower:]')"
               base="${feed_url%/v3/index.json}"
               url="$base/v3/package/$lower_id/$version/$lower_id.$version.nupkg"
@@ -499,34 +500,60 @@ jobs:
                 fi
                 if ! unzip -p "$tmp/existing.nupkg" \
                   runtimes/linux-musl-loongarch64/native/libe_sqlite3.so > "$tmp/existing-musl.so" 2>/dev/null; then
-                  echo "ERROR: $feed_name already has $package_id $version without a musl asset;" >&2
-                  echo "       lnuget cannot replace a published version; hard-delete and republish." >&2
+                  echo "existing package has no musl asset; attempting overwrite: $package_id $version"
                   rm -rf "$tmp"
-                  push_failed=1
-                  continue
+                  overwrite=true
+                else
+                  existing_musl_sha="$(sha256sum "$tmp/existing-musl.so" | cut -d' ' -f1)"
+                  rm -rf "$tmp"
+                  if [ "$existing_musl_sha" = "$musl_so_sha256" ]; then
+                    echo "already present with matching musl .so: $package_id $version"
+                    continue
+                  fi
+                  echo "existing package has a different musl .so; attempting overwrite: $package_id $version"
+                  overwrite=true
                 fi
-                existing_musl_sha="$(sha256sum "$tmp/existing-musl.so" | cut -d' ' -f1)"
-                rm -rf "$tmp"
-                if [ "$existing_musl_sha" = "$musl_so_sha256" ]; then
-                  echo "already present with matching musl .so: $package_id $version"
-                  continue
-                fi
-                echo "ERROR: $feed_name already has $package_id $version with a different musl .so;" >&2
-                echo "       hard-delete required before republishing." >&2
+              fi
+
+              echo "pushing $(basename "$nupkg") to $feed_name"
+              push_args=(--skip-duplicate)
+              if [ "$overwrite" = "true" ]; then
+                push_args=()
+              fi
+              if ! dotnet nuget push "$nupkg" \
+                --source "$feed_name" \
+                --api-key "$api_key" \
+                --timeout 600 \
+                --configfile loongarch/nuget.publish.config \
+                "${push_args[@]}"; then
+                echo "ERROR: push failed for $(basename "$nupkg")" >&2
                 push_failed=1
                 continue
               fi
 
-              echo "pushing $(basename "$nupkg") to $feed_name"
-              if ! dotnet nuget push "$nupkg" \
-                --source "$feed_name" \
-                --api-key "$api_key" \
-                --skip-duplicate \
-                --timeout 600 \
-                --configfile loongarch/nuget.publish.config; then
-                echo "ERROR: push failed for $(basename "$nupkg")" >&2
-                push_failed=1
-                continue
+              if [ "$overwrite" = "true" ]; then
+                tmp="$(mktemp -d)"
+                if ! curl -fsSL --max-time 300 -o "$tmp/updated.nupkg" "$url"; then
+                  echo "ERROR: could not download the updated package" >&2
+                  rm -rf "$tmp"
+                  push_failed=1
+                  continue
+                fi
+                if ! unzip -p "$tmp/updated.nupkg" \
+                  runtimes/linux-musl-loongarch64/native/libe_sqlite3.so > "$tmp/updated-musl.so" 2>/dev/null; then
+                  echo "ERROR: feed did not accept the overwrite with a musl package" >&2
+                  rm -rf "$tmp"
+                  push_failed=1
+                  continue
+                fi
+                updated_musl_sha="$(sha256sum "$tmp/updated-musl.so" | cut -d' ' -f1)"
+                rm -rf "$tmp"
+                if [ "$updated_musl_sha" != "$musl_so_sha256" ]; then
+                  echo "ERROR: feed package musl .so differs after overwrite" >&2
+                  push_failed=1
+                  continue
+                fi
+                echo "overwrite verified for $package_id $version"
               fi
 
               for attempt in {1..10}; do
