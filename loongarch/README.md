@@ -158,9 +158,9 @@ The same scripts run outside GitHub Actions. Example:
 
 ```sh
 ./loongarch/fetch-verify.sh 2.1.14 abi1 /tmp/work
-docker pull ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns8
+docker pull ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-llvm-22.1.8-cross-loongarch64-lns8
 docker run --rm -v "$PWD:/work" -w /work \
-  ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns8 \
+  ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-llvm-22.1.8-cross-loongarch64-lns8 \
   loongarch/build-so.sh 2.1.14 abi1 /tmp/work
 dotnet run --project loongarch/repack -- pack --official /tmp/work/official.nupkg \
   --so /tmp/work/libe_sqlite3.so --out /tmp/work/out
@@ -316,7 +316,7 @@ VERSIONS_FILE=loongarch/versions-3x.json \
   ./loongarch/fetch-verify.sh 3.54.1 abi2 /tmp/work-3x
 docker run --rm --user "$(id -u):$(id -g)" \
   -v "$PWD:/work" -v /tmp:/artifacts -w /work \
-  ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns23 \
+  ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-llvm-20.1.8-cross-loongarch64-lns23 \
   bash loongarch/build-so.sh 3.54.1 abi2 /artifacts/work-3x
 ./loongarch/verify-so.sh /tmp/work-3x/libe_sqlite3.so 3.54.1 abi2 /tmp/work-3x
 dotnet run --project loongarch/repack -- pack \

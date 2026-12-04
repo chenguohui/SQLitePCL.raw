@@ -3,7 +3,7 @@
   "abis": {
     "abi1": {
       "description": "LoongArch old world ABI 1.0 (Loongnix 8 / glibc 2.28)",
-      "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns8",
+      "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-llvm-22.1.8-cross-loongarch64-lns8",
       "expected_flags": "0x3",
       "max_glibc": "2.28",
       "feed_name": "loongnix",
@@ -12,7 +12,7 @@
     },
     "abi2": {
       "description": "LoongArch new world ABI 2.0 (Loongnix 23 / glibc 2.38)",
-      "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-lns23",
+      "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-llvm-20.1.8-cross-loongarch64-lns23",
       "expected_flags": "0x43",
       "max_glibc": "2.38",
       "feed_name": "lnuget",
@@ -22,7 +22,7 @@
   },
   "musl": {
     "description": "LoongArch new world ABI 2.0 (musl)",
-    "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-net10.0-cross-loongarch64-musl",
+    "image": "ghcr.io/chenguohui/dotnet-buildtools-prereqs-docker:azurelinux-3.0-llvm-20.1.8-cross-loongarch64-musl",
     "expected_flags": "0x43",
     "max_glibc": "2.38",
     "target_triple": "loongarch64-linux-musl",
